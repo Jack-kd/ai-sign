@@ -43,6 +43,8 @@ object LocalCheckinService {
         "qodercn" -> "Qoder 中国版"
         "loomy" -> "Loomy"
         "lobsterai" -> "LobsterAI"
+        "doubao" -> "豆包"
+        "mcloud" -> "中国移动云盘"
         else -> platform
     }
 

@@ -14,6 +14,9 @@ import com.jackkd.signapp.data.UploadLoomyAccount
 import com.jackkd.signapp.data.LoomyScheduleTime
 import com.jackkd.signapp.data.UploadLobsteraiAccount
 import com.jackkd.signapp.data.LobsteraiScheduleTime
+import com.jackkd.signapp.data.UploadDoubaoAccount
+import com.jackkd.signapp.data.DoubaoScheduleTime
+import com.jackkd.signapp.data.UploadMcloudAccount
 
 /**
  * 负责把多账号凭证 + 签到时间同步到 GitHub 仓库。
@@ -143,6 +146,13 @@ class UploadService(
         const val LOBSTER_ACCOUNTS_FILE = "scripts/lobsterai_accounts.json"
         const val LOBSTER_SCRIPT_FILE = "scripts/lobsterai_checkin_multi.py"
         const val LOBSTER_WORKFLOW_FILE = ".github/workflows/lobsterai-checkin.yml"
+
+        // 豆包（字节）
+        const val DOUBAO_ACCOUNTS_FILE = "scripts/doubao_accounts.json"
+        const val DOUBAO_WORKFLOW_FILE = ".github/workflows/doubao-checkin.yml"
+
+        // 中国移动云盘（只做账号同步，无签到 workflow）
+        const val MCLOUD_ACCOUNTS_FILE = "scripts/mcloud_accounts.json"
 
         // 微信 ClawBot 推送：云端开关状态（只含 enabled，SPT 走 GitHub Secret，绝不写入仓库文件）
         const val WXPUSHER_CONFIG_FILE = "scripts/wxpusher_config.json"
@@ -457,6 +467,107 @@ class UploadService(
         } catch (e: Exception) {
             e.printStackTrace(); e.message ?: "触发异常"
         }
+    }
+
+    // ===== 豆包（字节） =====
+    /** 上传豆包账号（明文 cookie，merge 按 uid）。签到脚本/SDK 已在云端，不内嵌覆盖。 */
+    fun uploadDoubaoAccounts(accounts: List<UploadDoubaoAccount>, merge: Boolean = true): String? {
+        return try {
+            val files = mutableMapOf<String, String>()
+            files[DOUBAO_ACCOUNTS_FILE] = if (merge)
+                mergeWithCloud(DOUBAO_ACCOUNTS_FILE, gson.toJson(accounts), listOf("uid", "user_id"))
+            else gson.toJson(accounts)
+            val wfExists = api.readRepoFile(owner, repo, DOUBAO_WORKFLOW_FILE) != null
+            if (!wfExists) files[DOUBAO_WORKFLOW_FILE] = buildDoubaoWorkflow(DoubaoScheduleTime(9, 0))
+            api.updateMultipleFiles(owner, repo, branch, files, "更新 豆包 签到账号列表")
+        } catch (e: Exception) {
+            e.printStackTrace(); e.message ?: "上传异常"
+        }
+    }
+
+    fun uploadDoubaoAll(accounts: List<UploadDoubaoAccount>): String? {
+        return try {
+            val files = mutableMapOf<String, String>()
+            files[DOUBAO_ACCOUNTS_FILE] = gson.toJson(accounts)
+            files[DOUBAO_WORKFLOW_FILE] = buildDoubaoWorkflow(DoubaoScheduleTime(9, 0))
+            api.updateMultipleFiles(owner, repo, branch, files, "同步 豆包 签到账号")
+        } catch (e: Exception) { e.printStackTrace(); e.message ?: "上传异常" }
+    }
+
+    fun updateDoubaoSchedule(schedule: ScheduleTime): Boolean {
+        return try {
+            api.createOrUpdateFile(owner, repo, DOUBAO_WORKFLOW_FILE,
+                buildDoubaoWorkflow(DoubaoScheduleTime(schedule.hour, schedule.minute)), "更新 豆包 自动签到时间")
+        } catch (e: Exception) { e.printStackTrace(); false }
+    }
+
+    fun fetchDoubaoSchedule(): ScheduleTime? {
+        return try {
+            val yml = api.readRepoFile(owner, repo, DOUBAO_WORKFLOW_FILE) ?: return null
+            val m = Regex("cron\\s*:\\s*['\"]?([0-9]+)\\s+([0-9]+)\\s+\\*\\s+\\*\\s+\\*").find(yml) ?: return null
+            val minute = m.groupValues[1].toIntOrNull() ?: return null
+            val utcHour = m.groupValues[2].toIntOrNull() ?: return null
+            val localHour = (utcHour + 8) % 24
+            if (minute !in 0..59 || localHour !in 0..23) null else ScheduleTime(localHour, minute)
+        } catch (e: Exception) { null }
+    }
+
+    fun triggerDoubaoNow(): String? {
+        return try { api.triggerWorkflow(owner, repo, DOUBAO_WORKFLOW_FILE, branch) }
+        catch (e: Exception) { e.printStackTrace(); e.message ?: "触发异常" }
+    }
+
+    private fun buildDoubaoWorkflow(schedule: DoubaoScheduleTime): String {
+        val cron = schedule.toUtcCron()
+        return """
+name: 豆包 自动签到
+
+on:
+  schedule:
+    - cron: '${cron}'
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+jobs:
+  checkin:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: 执行 豆包 多账号签到
+        run: cd scripts && python doubao_checkin_multi.py
+        env:
+          GITHUB_TOKEN: ${'$'}{{ secrets.GITHUB_TOKEN }}
+""".trimIndent()
+    }
+
+    // ===== 中国移动云盘（只同步账号，无签到 workflow） =====
+    /** 上传云盘账号（明文 Basic 整串，merge 按 mobile/uid）。不建签到 workflow。 */
+    fun uploadMcloudAccounts(accounts: List<UploadMcloudAccount>, merge: Boolean = true): String? {
+        return try {
+            val files = mutableMapOf<String, String>()
+            files[MCLOUD_ACCOUNTS_FILE] = if (merge)
+                mergeWithCloud(MCLOUD_ACCOUNTS_FILE, gson.toJson(accounts), listOf("mobile", "uid"))
+            else gson.toJson(accounts)
+            api.updateMultipleFiles(owner, repo, branch, files, "更新 中国移动云盘 账号列表")
+        } catch (e: Exception) {
+            e.printStackTrace(); e.message ?: "上传异常"
+        }
+    }
+
+    fun uploadMcloudAll(accounts: List<UploadMcloudAccount>): String? {
+        return try {
+            api.updateMultipleFiles(owner, repo, branch,
+                mapOf(MCLOUD_ACCOUNTS_FILE to gson.toJson(accounts)), "同步 中国移动云盘 账号")
+        } catch (e: Exception) { e.printStackTrace(); e.message ?: "上传异常" }
     }
 
     private fun buildLobsteraiWorkflow(schedule: LobsteraiScheduleTime): String {

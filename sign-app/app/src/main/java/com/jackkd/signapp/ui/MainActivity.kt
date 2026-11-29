@@ -58,6 +58,12 @@ import com.jackkd.signapp.data.LobsteraiAccount
 import com.jackkd.signapp.data.LobsteraiAccountStore
 import com.jackkd.signapp.data.LobsteraiCredentials
 import com.jackkd.signapp.data.UploadLobsteraiAccount
+import com.jackkd.signapp.data.DoubaoAccount
+import com.jackkd.signapp.data.DoubaoAccountStore
+import com.jackkd.signapp.data.UploadDoubaoAccount
+import com.jackkd.signapp.data.McloudAccount
+import com.jackkd.signapp.data.McloudAccountStore
+import com.jackkd.signapp.data.UploadMcloudAccount
 import com.jackkd.signapp.data.WorkBuddyCredentials
 import com.jackkd.signapp.net.CredentialCrypto
 import com.jackkd.signapp.net.CreditsQuery
@@ -197,6 +203,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var qcAccountStore: QoderCnAccountStore
     private lateinit var loomyAccountStore: LoomyAccountStore
     private lateinit var lobsteraiAccountStore: LobsteraiAccountStore
+    private lateinit var doubaoAccountStore: DoubaoAccountStore
+    private lateinit var mcloudAccountStore: McloudAccountStore
     private lateinit var logStore: LogStore
     private lateinit var callLogStore: CallLogStore
     private lateinit var accountAdapter: AccountAdapter
@@ -204,6 +212,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var qcAccountAdapter: QoderCnAccountAdapter
     private lateinit var loomyAccountAdapter: LoomyAccountAdapter
     private lateinit var lobsteraiAccountAdapter: LobsteraiAccountAdapter
+    private lateinit var doubaoAccountAdapter: DoubaoAccountAdapter
+    private lateinit var mcloudAccountAdapter: McloudAccountAdapter
 
     private lateinit var tvUser: TextView
     private lateinit var tvSchedule: TextView
@@ -211,6 +221,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvScheduleQc: TextView
     private lateinit var tvScheduleLoomy: TextView
     private lateinit var tvScheduleLobster: TextView
+    private lateinit var tvScheduleDoubao: TextView
+    private lateinit var tvScheduleMcloud: TextView
     private lateinit var tvAccountTitleTrae: TextView
     private lateinit var tvAccountTitleWb: TextView
     private lateinit var tvAccountTitleQc: TextView
@@ -221,6 +233,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var rvQcAccounts: RecyclerView
     private lateinit var rvLoomyAccounts: RecyclerView
     private lateinit var rvLobsterAccounts: RecyclerView
+    private lateinit var rvDoubaoAccounts: RecyclerView
+    private lateinit var rvMcloudAccounts: RecyclerView
     private lateinit var pageTrae: View
     private lateinit var pageTraeGateway: View
     private lateinit var pageWb: View
@@ -247,6 +261,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var pageQc: View
     private lateinit var pageLoomy: View
     private lateinit var pageLobster: View
+    private lateinit var pageDoubao: View
+    private lateinit var pageMcloud: View
     private lateinit var homePage: View
     private lateinit var detailContainer: View
     private lateinit var detailChannelName: TextView
@@ -261,16 +277,22 @@ class MainActivity : AppCompatActivity() {
     private lateinit var subQc: TextView
     private lateinit var subLoomy: TextView
     private lateinit var subLobster: TextView
+    private lateinit var subDoubao: TextView
+    private lateinit var subMcloud: TextView
     private lateinit var badgeTrae: TextView
     private lateinit var badgeWb: TextView
     private lateinit var badgeQc: TextView
     private lateinit var badgeLoomy: TextView
     private lateinit var badgeLobster: TextView
+    private lateinit var badgeDoubao: TextView
+    private lateinit var badgeMcloud: TextView
     private lateinit var iconTrae: TextView
     private lateinit var iconWb: TextView
     private lateinit var iconQc: TextView
     private lateinit var iconLoomy: TextView
     private lateinit var iconLobster: TextView
+    private lateinit var iconDoubao: TextView
+    private lateinit var iconMcloud: TextView
 
     private var githubDialog: AlertDialog? = null
     var currentTab: String = "TRAE"
@@ -308,6 +330,8 @@ class MainActivity : AppCompatActivity() {
         qcAccountStore = QoderCnAccountStore(this)
         loomyAccountStore = LoomyAccountStore(this)
         lobsteraiAccountStore = LobsteraiAccountStore(this)
+        doubaoAccountStore = DoubaoAccountStore(this)
+        mcloudAccountStore = McloudAccountStore(this)
         logStore = LogStore(this)
         callLogStore = CallLogStore(this)
 
@@ -324,11 +348,17 @@ class MainActivity : AppCompatActivity() {
         tvScheduleLoomy = findViewById(R.id.tvScheduleLoomy)
         tvAccountTitleLoomy = findViewById(R.id.tvAccountTitleLoomy)
         tvScheduleLobster = findViewById(R.id.tvScheduleLobster)
+        tvScheduleDoubao = findViewById(R.id.tvScheduleDoubao)
+        tvScheduleMcloud = findViewById(R.id.tvScheduleMcloud)
         tvAccountTitleLobster = findViewById(R.id.tvAccountTitleLobster)
         rvLobsterAccounts = findViewById(R.id.rvLobsterAccounts)
         rvLoomyAccounts = findViewById(R.id.rvLoomyAccounts)
+        rvDoubaoAccounts = findViewById(R.id.rvDoubaoAccounts)
+        rvMcloudAccounts = findViewById(R.id.rvMcloudAccounts)
         pageLoomy = findViewById(R.id.pageLoomy)
         pageLobster = findViewById(R.id.pageLobster)
+        pageDoubao = findViewById(R.id.pageDoubao)
+        pageMcloud = findViewById(R.id.pageMcloud)
         pageTrae = findViewById(R.id.pageTrae)
         pageTraeGateway = findViewById(R.id.pageTraeGateway)
         btnGatewayEntry = findViewById(R.id.btnGatewayEntry)
@@ -383,6 +413,12 @@ class MainActivity : AppCompatActivity() {
         iconQc = findViewById(R.id.iconQoderCn)
         iconLoomy = findViewById(R.id.iconLoomy)
         iconLobster = findViewById(R.id.iconLobster)
+        subDoubao = findViewById(R.id.subDoubao)
+        subMcloud = findViewById(R.id.subMcloud)
+        badgeDoubao = findViewById(R.id.badgeDoubao)
+        badgeMcloud = findViewById(R.id.badgeMcloud)
+        iconDoubao = findViewById(R.id.iconDoubao)
+        iconMcloud = findViewById(R.id.iconMcloud)
 
         // 下拉刷新：两页共用"全成功才提交"的刷新逻辑
         setupPullRefresh(findViewById(R.id.swipeTrae))
@@ -390,6 +426,8 @@ class MainActivity : AppCompatActivity() {
         setupPullRefresh(findViewById(R.id.swipeQc))
         setupPullRefresh(findViewById(R.id.swipeLoomy))
         setupPullRefresh(findViewById(R.id.swipeLobster))
+        setupPullRefresh(findViewById(R.id.swipeDoubao))
+        setupPullRefresh(findViewById(R.id.swipeMcloud))
 
         accountAdapter = AccountAdapter(
             onDetail = { acc -> openDetail(acc) },
@@ -431,6 +469,21 @@ class MainActivity : AppCompatActivity() {
         rvLobsterAccounts.layoutManager = LinearLayoutManager(this)
         rvLobsterAccounts.adapter = lobsteraiAccountAdapter
 
+        doubaoAccountAdapter = DoubaoAccountAdapter(
+            onDetail = { acc -> openWebAccountDetail("doubao", acc.id) },
+            onDelete = { acc -> confirmDeleteDoubao(acc) },
+            onLocalCheckin = { acc -> Toast.makeText(this, "豆包请用云端签到", Toast.LENGTH_SHORT).show() }
+        )
+        rvDoubaoAccounts.layoutManager = LinearLayoutManager(this)
+        rvDoubaoAccounts.adapter = doubaoAccountAdapter
+
+        mcloudAccountAdapter = McloudAccountAdapter(
+            onDetail = { acc -> openWebAccountDetail("mcloud", acc.id) },
+            onDelete = { acc -> confirmDeleteMcloud(acc) }
+        )
+        rvMcloudAccounts.layoutManager = LinearLayoutManager(this)
+        rvMcloudAccounts.adapter = mcloudAccountAdapter
+
         findViewById<TextView>(R.id.btnLoginTrae).setOnClickListener {
             startActivity(Intent(this, LoginActivity::class.java))
         }
@@ -446,11 +499,21 @@ class MainActivity : AppCompatActivity() {
         findViewById<TextView>(R.id.btnLoginLobster).setOnClickListener {
             startActivity(Intent(this, LobsteraiLoginActivity::class.java))
         }
+        findViewById<TextView>(R.id.btnLoginDoubao).setOnClickListener {
+            startActivity(Intent(this, DoubaoLoginActivity::class.java))
+        }
+        findViewById<TextView>(R.id.btnLoginMcloud).setOnClickListener {
+            startActivity(Intent(this, McloudLoginActivity::class.java))
+        }
         findViewById<TextView>(R.id.btnTriggerTrae).setOnClickListener { showCheckinConfirmDialog("TRAE") }
         findViewById<TextView>(R.id.btnTriggerWb).setOnClickListener { showCheckinConfirmDialog("WorkBuddy") }
         findViewById<TextView>(R.id.btnTriggerQc).setOnClickListener { showCheckinConfirmDialog("QoderCn") }
         findViewById<TextView>(R.id.btnTriggerLoomy).setOnClickListener { showCheckinConfirmDialog("Loomy") }
         findViewById<TextView>(R.id.btnTriggerLobster).setOnClickListener { showCheckinConfirmDialog("LobsterAI") }
+        findViewById<TextView>(R.id.btnTriggerDoubao).setOnClickListener { showCheckinConfirmDialog("豆包") }
+        findViewById<TextView>(R.id.btnTriggerMcloud).setOnClickListener {
+            Toast.makeText(this, "中国移动云盘无签到接口，仅做账号同步", Toast.LENGTH_SHORT).show()
+        }
 
         // 本地签到按钮（完全不经过云端）
         findViewById<TextView>(R.id.btnLocalTrae).setOnClickListener { showLocalCheckinConfirmDialog("trae") }
@@ -472,6 +535,8 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.cardQoderCn).setOnClickListener { showChannelDetail("QoderCn") }
         findViewById<View>(R.id.cardLoomy).setOnClickListener { showChannelDetail("Loomy") }
         findViewById<View>(R.id.cardLobster).setOnClickListener { showChannelDetail("LobsterAI") }
+        findViewById<View>(R.id.cardDoubao).setOnClickListener { showChannelDetail("豆包") }
+        findViewById<View>(R.id.cardMcloud).setOnClickListener { showChannelDetail("中国移动云盘") }
 
         // 卡片右上角 ＋：快捷添加账号（方案 B：首页快捷入口）
         findViewById<View>(R.id.addTrae).setOnClickListener {
@@ -485,6 +550,12 @@ class MainActivity : AppCompatActivity() {
         }
         findViewById<View>(R.id.addLoomy).setOnClickListener {
             startActivity(Intent(this, LoomyLoginActivity::class.java))
+        }
+        findViewById<View>(R.id.addDoubao).setOnClickListener {
+            startActivity(Intent(this, DoubaoLoginActivity::class.java))
+        }
+        findViewById<View>(R.id.addMcloud).setOnClickListener {
+            startActivity(Intent(this, McloudLoginActivity::class.java))
         }
 
         // ── API 快捷开启（C 状态灯 + A 折叠条）──
@@ -609,6 +680,8 @@ class MainActivity : AppCompatActivity() {
         "Loomy" -> GatewayStore.CH_LOOMY
         "QoderCn" -> GatewayStore.CH_QODERCN
         "LobsterAI" -> GatewayStore.CH_LOBSTERAI
+        "豆包" -> GatewayStore.CH_DOUBAO
+        "中国移动云盘" -> GatewayStore.CH_MCLOUD
         else -> ""
     }
 
@@ -619,6 +692,8 @@ class MainActivity : AppCompatActivity() {
         "Loomy" -> "Loomy"
         "QoderCn" -> "Qoder 中国版"
         "LobsterAI" -> "LobsterAI"
+        "豆包" -> "豆包"
+        "中国移动云盘" -> "中国移动云盘"
         else -> ""
     }
 
@@ -632,6 +707,10 @@ class MainActivity : AppCompatActivity() {
             .map { Triple(it.label, it.credentials.uid, it.id) }
         "LobsterAI" -> lobsteraiAccountStore.load().filter { it.credentials.isComplete() }
             .map { Triple(it.label, it.credentials.uid, it.id) }
+        "豆包" -> doubaoAccountStore.load().filter { it.credentials.isComplete() }
+            .map { Triple(it.label, it.credentials.uid, it.id) }
+        "中国移动云盘" -> mcloudAccountStore.load().filter { it.credentials.isComplete() }
+            .map { Triple(it.label, it.credentials.mobile, it.id) }
         else -> accountStore.load().filter { it.credentials.isComplete() }
             .map { Triple(it.label, it.credentials.uid, it.id) }
     }
@@ -653,16 +732,19 @@ class MainActivity : AppCompatActivity() {
         pageQc.visibility = if (tab == "QoderCn") View.VISIBLE else View.GONE
         pageLoomy.visibility = if (tab == "Loomy") View.VISIBLE else View.GONE
         pageLobster.visibility = if (tab == "LobsterAI") View.VISIBLE else View.GONE
+        pageDoubao.visibility = if (tab == "豆包") View.VISIBLE else View.GONE
+        pageMcloud.visibility = if (tab == "中国移动云盘") View.VISIBLE else View.GONE
         detailChannelName.text = when (tab) {
             "TRAE" -> "TRAE"
             "WorkBuddy" -> "WorkBuddy_国内版"
             "QoderCn" -> "Qoder 中国版"
             "LobsterAI" -> "LobsterAI"
+            "豆包" -> "豆包"
+            "中国移动云盘" -> "中国移动云盘"
             else -> "Loomy"
         }
-        // 有网关能力的渠道（TRAE / WorkBuddy / Loomy / Qoder 中国版）详情页顶栏都显示「API」入口
         btnGatewayEntry.visibility =
-            if (tab == "TRAE" || tab == "WorkBuddy" || tab == "Loomy" || tab == "QoderCn" || tab == "LobsterAI") View.VISIBLE
+            if (tab == "TRAE" || tab == "WorkBuddy" || tab == "Loomy" || tab == "QoderCn" || tab == "LobsterAI" || tab == "豆包" || tab == "中国移动云盘") View.VISIBLE
             else View.GONE
     }
 
@@ -679,6 +761,8 @@ class MainActivity : AppCompatActivity() {
             pageQc.visibility = if (currentTab == "QoderCn") View.VISIBLE else View.GONE
             pageLoomy.visibility = if (currentTab == "Loomy") View.VISIBLE else View.GONE
             pageLobster.visibility = if (currentTab == "LobsterAI") View.VISIBLE else View.GONE
+            pageDoubao.visibility = if (currentTab == "豆包") View.VISIBLE else View.GONE
+            pageMcloud.visibility = if (currentTab == "中国移动云盘") View.VISIBLE else View.GONE
         } else {
             showHome()
         }
@@ -686,7 +770,7 @@ class MainActivity : AppCompatActivity() {
 
     /** 从渠道详情页顶栏「API」进入网关子页（TRAE / WorkBuddy / Loomy 通用） */
     private fun showGatewayPage() {
-        if (currentTab != "TRAE" && currentTab != "WorkBuddy" && currentTab != "Loomy" && currentTab != "QoderCn" && currentTab != "LobsterAI") return
+        if (currentTab != "TRAE" && currentTab != "WorkBuddy" && currentTab != "Loomy" && currentTab != "QoderCn" && currentTab != "LobsterAI" && currentTab != "豆包" && currentTab != "中国移动云盘") return
         gatewayPageActive = true
         gatewayPolling = true
         gatewayLastLogSignature = ""
@@ -699,6 +783,8 @@ class MainActivity : AppCompatActivity() {
         pageQc.visibility = View.GONE
         pageLoomy.visibility = View.GONE
         pageLobster.visibility = View.GONE
+        pageDoubao.visibility = View.GONE
+        pageMcloud.visibility = View.GONE
         pageTraeGateway.visibility = View.VISIBLE
     }
 
@@ -1852,11 +1938,15 @@ class MainActivity : AppCompatActivity() {
         qcAccountAdapter.submit(qcAccountStore.load())
         loomyAccountAdapter.submit(loomyAccountStore.load())
         lobsteraiAccountAdapter.submit(lobsteraiAccountStore.load())
+        doubaoAccountAdapter.submit(doubaoAccountStore.load())
+        mcloudAccountAdapter.submit(mcloudAccountStore.load())
         showScheduleText()
         showWbScheduleText()
         showQcScheduleText()
         showLoomyScheduleText()
         showLobsterScheduleText()
+        showDoubaoScheduleText()
+        tvScheduleMcloud.text = "中国移动云盘 无签到（仅同步账号）"
         updateChannelCards()
         refreshGatewayPage()
         // 首页 API 状态灯同步（网关可能被系统杀掉或自己拉起）
@@ -1871,6 +1961,8 @@ class MainActivity : AppCompatActivity() {
         setChannelIcon(iconQc, R.color.channel_qodercn, "Q")
         setChannelIcon(iconLoomy, R.color.channel_loomy, "L")
         setChannelIcon(iconLobster, R.color.channel_lobsterai, "🦞")
+        setChannelIcon(iconDoubao, R.color.channel_doubao, "豆")
+        setChannelIcon(iconMcloud, R.color.channel_mcloud, "云")
         updateChannelCard(
             subTrae, badgeTrae,
             accountAdapter.accountCount(), accountAdapter.sumCredits(), accountAdapter.expiredCount()
@@ -1891,6 +1983,14 @@ class MainActivity : AppCompatActivity() {
             subLobster, badgeLobster,
             lobsteraiAccountAdapter.accountCount(), lobsteraiAccountAdapter.sumCredits(), 0
         )
+        updateChannelCard(
+            subDoubao, badgeDoubao,
+            doubaoAccountAdapter.accountCount(), doubaoAccountAdapter.sumCredits(), 0
+        )
+        updateChannelCard(
+            subMcloud, badgeMcloud,
+            mcloudAccountAdapter.accountCount(), 0.0, 0
+        )
     }
 
     /**
@@ -1904,7 +2004,9 @@ class MainActivity : AppCompatActivity() {
             wbAccountAdapter.accountCount(),
             qcAccountAdapter.accountCount(),
             loomyAccountAdapter.accountCount(),
-            lobsteraiAccountAdapter.accountCount()
+            lobsteraiAccountAdapter.accountCount(),
+            doubaoAccountAdapter.accountCount(),
+            mcloudAccountAdapter.accountCount()
         )
         val channels = counts.count { it > 0 }
         val accounts = counts.sum()
@@ -2695,6 +2797,50 @@ private fun showGithubDialog() {
                 loomyAccountAdapter.submit(loomyAccountStore.load())
             }
 
+            // 豆包：云端 cookie 串（明文），uid=uid_tt
+            val doubaoResult = withContext(Dispatchers.IO) {
+                runCatching { api.readRepoFile(config.repoOwner, config.repoName, config.doubaoCredentialsPath) }
+            }
+            val doubaoRaw = doubaoResult.getOrNull()
+            if (doubaoRaw != null) {
+                val list = parseCloudWebAccounts(doubaoRaw, "doubao")
+                val valid = mutableSetOf<String>()
+                for (ua in list) {
+                    if (ua.uid.isBlank()) continue
+                    valid.add(ua.uid)
+                    doubaoAccountStore.addOrUpdate(DoubaoAccount(
+                        id = "cloud_doubao_" + ua.uid,
+                        label = ua.label.ifBlank { "豆包" },
+                        credentials = com.jackkd.signapp.data.DoubaoCredentials(
+                            cookie = ua.cookie, uid = ua.uid, nickname = ua.nickname)
+                    ))
+                }
+                doubaoAccountStore.retainUids(valid)
+                doubaoAccountAdapter.submit(doubaoAccountStore.load())
+            }
+
+            // 中国移动云盘：云端 Basic 串（明文），uid=手机号
+            val mcloudResult = withContext(Dispatchers.IO) {
+                runCatching { api.readRepoFile(config.repoOwner, config.repoName, config.mcloudCredentialsPath) }
+            }
+            val mcloudRaw = mcloudResult.getOrNull()
+            if (mcloudRaw != null) {
+                val list = parseCloudWebAccounts(mcloudRaw, "mcloud")
+                val valid = mutableSetOf<String>()
+                for (ua in list) {
+                    if (ua.uid.isBlank()) continue
+                    valid.add(ua.uid)
+                    mcloudAccountStore.addOrUpdate(McloudAccount(
+                        id = "cloud_mcloud_" + ua.uid,
+                        label = ua.label.ifBlank { "中国移动云盘" },
+                        credentials = com.jackkd.signapp.data.McloudCredentials(
+                            authHeader = ua.cookie, mobile = ua.uid, nickname = ua.nickname)
+                    ))
+                }
+                mcloudAccountStore.retainUids(valid)
+                mcloudAccountAdapter.submit(mcloudAccountStore.load())
+            }
+
             val lobsterResult = withContext(Dispatchers.IO) {
                 runCatching { api.readRepoFile(config.repoOwner, config.repoName, config.lobsterCredentialsPath) }
             }
@@ -2776,6 +2922,73 @@ private fun showGithubDialog() {
 
     private fun openQcDetail(acc: QoderCnAccount) {
         startActivity(Intent(this, QoderCnAccountDetailActivity::class.java).putExtra("account_id", acc.id))
+    }
+
+    /** 打开豆包/云盘账号详情页（共用 WebAccountDetailActivity）。 */
+    private fun openWebAccountDetail(channel: String, accountId: String) {
+        startActivity(Intent(this, WebAccountDetailActivity::class.java).apply {
+            putExtra("channel", channel)
+            putExtra("account_id", accountId)
+        })
+    }
+
+    private fun showDoubaoScheduleText() {
+        val h = config.spForDoubaoScheduleHour()
+        val m = config.spForDoubaoScheduleMinute()
+        tvScheduleDoubao.text = if (h in 0..23 && m in 0..59) "豆包 签到时间: %02d:%02d".format(h, m)
+        else "豆包 签到时间: 未设置"
+    }
+
+    private fun confirmDeleteDoubao(acc: DoubaoAccount) {
+        MaterialAlertDialogBuilder(this)
+            .setTitle("删除 豆包 账号")
+            .setMessage("确定删除 ${acc.label} 吗？\n\n将从本地和云端(GitHub)同时删除。")
+            .setPositiveButton("删除", { _, _ ->
+                if (!config.verified) { Toast.makeText(this, "请先完成 GitHub 授权", Toast.LENGTH_SHORT).show(); return@setPositiveButton }
+                lifecycleScope.launch {
+                    val api = GithubApi(config.username, config.token)
+                    val raw = withContext(Dispatchers.IO) { runCatching { api.readRepoFile(config.repoOwner, config.repoName, config.doubaoCredentialsPath) }.getOrNull() }
+                    val remaining = if (raw == null) emptyList() else {
+                        (parseCloudWebAccounts(raw, "doubao")).filterNot { it.uid == acc.credentials.uid }
+                    }
+                    val error = withContext(Dispatchers.IO) {
+                        runCatching {
+                            UploadService(api, config.repoOwner, config.repoName, config.workflowBranch)
+                                .uploadDoubaoAccounts(remaining.map { UploadDoubaoAccount(it.label, it.cookie, it.uid, it.nickname) }, merge = false)
+                        }.getOrNull()
+                    }
+                    doubaoAccountStore.remove(acc.id)
+                    refresh()
+                    Toast.makeText(this@MainActivity, if (error == null) "已删除 ${acc.label}" else "本地已删，云端失败：$error", Toast.LENGTH_SHORT).show()
+                }
+            })
+            .setNegativeButton("取消", null).show()
+    }
+
+    private fun confirmDeleteMcloud(acc: McloudAccount) {
+        MaterialAlertDialogBuilder(this)
+            .setTitle("删除 中国移动云盘 账号")
+            .setMessage("确定删除 ${acc.label} 吗？\n\n将从本地和云端(GitHub)同时删除。")
+            .setPositiveButton("删除", { _, _ ->
+                if (!config.verified) { Toast.makeText(this, "请先完成 GitHub 授权", Toast.LENGTH_SHORT).show(); return@setPositiveButton }
+                lifecycleScope.launch {
+                    val api = GithubApi(config.username, config.token)
+                    val raw = withContext(Dispatchers.IO) { runCatching { api.readRepoFile(config.repoOwner, config.repoName, config.mcloudCredentialsPath) }.getOrNull() }
+                    val remaining = if (raw == null) emptyList() else {
+                        (parseCloudWebAccounts(raw, "mcloud")).filterNot { it.uid == acc.credentials.mobile }
+                    }
+                    val error = withContext(Dispatchers.IO) {
+                        runCatching {
+                            UploadService(api, config.repoOwner, config.repoName, config.workflowBranch)
+                                .uploadMcloudAccounts(remaining.map { UploadMcloudAccount(it.label, it.cookie, it.uid, it.uid, it.nickname) }, merge = false)
+                        }.getOrNull()
+                    }
+                    mcloudAccountStore.remove(acc.id)
+                    refresh()
+                    Toast.makeText(this@MainActivity, if (error == null) "已删除 ${acc.label}" else "本地已删，云端失败：$error", Toast.LENGTH_SHORT).show()
+                }
+            })
+            .setNegativeButton("取消", null).show()
     }
 
     private fun openLoomyDetail(acc: LoomyAccount) {
@@ -3702,6 +3915,9 @@ private fun showGithubDialog() {
             val loomySchRaw = async(Dispatchers.IO) { runCatching { api.readRepoFile(owner, repo, config.loomyWorkflowPath) }.getOrNull() }
             val lobsterRaw = async(Dispatchers.IO) { runCatching { api.readRepoFile(owner, repo, config.lobsterCredentialsPath) }.getOrNull() }
             val lobsterSchRaw = async(Dispatchers.IO) { runCatching { api.readRepoFile(owner, repo, config.lobsterWorkflowPath) }.getOrNull() }
+            val doubaoRaw = async(Dispatchers.IO) { runCatching { api.readRepoFile(owner, repo, config.doubaoCredentialsPath) }.getOrNull() }
+            val doubaoSchRaw = async(Dispatchers.IO) { runCatching { api.readRepoFile(owner, repo, config.doubaoWorkflowPath) }.getOrNull() }
+            val mcloudRaw = async(Dispatchers.IO) { runCatching { api.readRepoFile(owner, repo, config.mcloudCredentialsPath) }.getOrNull() }
             val logRaw = async(Dispatchers.IO) { runCatching { api.readRepoFile(owner, repo, config.logPath) }.getOrNull() }
             val wxRaw = async(Dispatchers.IO) { runCatching { api.readRepoFile(owner, repo, UploadService.WXPUSHER_CONFIG_FILE) }.getOrNull() }
 
@@ -3768,6 +3984,8 @@ private fun showGithubDialog() {
             val loomyAccounts = loomyRaw.await()
             val loomySchedule = loomySchRaw.await()
             val lobsterAccounts = lobsterRaw.await()
+            val doubaoAccounts = doubaoRaw.await()
+            val mcloudAccounts = mcloudRaw.await()
             val lobsterSchedule = lobsterSchRaw.await()
             val logsRaw2 = logRaw.await()
             val wxConfig = wxRaw.await()
@@ -3904,11 +4122,37 @@ private fun showGithubDialog() {
                     // 删除同步：云端已经没有的 LobsterAI 账号，本地也一并清掉
                     lobsteraiAccountStore.retainUids(lobsterValidUids)
                 } catch (e: Exception) { }
+                try {
+                    val list = parseCloudWebAccounts(doubaoAccounts ?: "", "doubao")
+                    val valid = mutableSetOf<String>()
+                    for (ua in list) {
+                        if (ua.uid.isBlank()) continue
+                        valid.add(ua.uid)
+                        doubaoAccountStore.addOrUpdate(DoubaoAccount(
+                            id = "cloud_doubao_" + ua.uid, label = ua.label.ifBlank { "豆包" },
+                            credentials = com.jackkd.signapp.data.DoubaoCredentials(ua.cookie, ua.uid, ua.nickname)))
+                    }
+                    doubaoAccountStore.retainUids(valid)
+                } catch (e: Exception) { }
+                try {
+                    val list = parseCloudWebAccounts(mcloudAccounts ?: "", "mcloud")
+                    val valid = mutableSetOf<String>()
+                    for (ua in list) {
+                        if (ua.uid.isBlank()) continue
+                        valid.add(ua.uid)
+                        mcloudAccountStore.addOrUpdate(McloudAccount(
+                            id = "cloud_mcloud_" + ua.uid, label = ua.label.ifBlank { "中国移动云盘" },
+                            credentials = com.jackkd.signapp.data.McloudCredentials(ua.cookie, ua.uid, ua.nickname)))
+                    }
+                    mcloudAccountStore.retainUids(valid)
+                } catch (e: Exception) { }
                 accountAdapter.submit(accountStore.load())
                 wbAccountAdapter.submit(wbAccountStore.load())
                 qcAccountAdapter.submit(qcAccountStore.load())
                 loomyAccountAdapter.submit(loomyAccountStore.load())
                 lobsteraiAccountAdapter.submit(lobsteraiAccountStore.load())
+                doubaoAccountAdapter.submit(doubaoAccountStore.load())
+                mcloudAccountAdapter.submit(mcloudAccountStore.load())
 
                 // 2) 签到时间（cron → 本地时间）
                 try {
@@ -4349,6 +4593,7 @@ private fun showGithubDialog() {
             "WorkBuddy" -> R.id.btnTriggerWb
             "QoderCn" -> R.id.btnTriggerQc
             "Loomy" -> R.id.btnTriggerLoomy
+            "豆包" -> R.id.btnTriggerDoubao
             else -> R.id.btnTriggerLobster
         }
         val displayName = when (platform) {
@@ -4356,6 +4601,7 @@ private fun showGithubDialog() {
                 "QoderCn" -> "Qoder 中国版"
                 "Loomy" -> "Loomy"
                 "LobsterAI" -> "LobsterAI"
+                "豆包" -> "豆包"
                 else -> platform
             }
         val tv = findViewById<TextView>(button)
@@ -4375,6 +4621,7 @@ private fun showGithubDialog() {
                         "WorkBuddy" -> service.triggerWorkBuddyNow()
                         "QoderCn" -> service.triggerQoderCnNow()
                         "Loomy" -> service.triggerLoomyNow()
+                        "豆包" -> service.triggerDoubaoNow()
                         else -> service.triggerLobsteraiNow()
                     }
                 } catch (e: Exception) {
@@ -4424,6 +4671,7 @@ private fun showGithubDialog() {
             "WorkBuddy" -> ".github/workflows/workbuddy-checkin.yml"
             "QoderCn" -> ".github/workflows/qodercn-checkin.yml"
             "Loomy" -> ".github/workflows/loomy-checkin.yml"
+            "豆包" -> ".github/workflows/doubao-checkin.yml"
             else -> ".github/workflows/lobsterai-checkin.yml"
         }
         val deadline = System.currentTimeMillis() + 300_000L
@@ -5045,3 +5293,36 @@ private fun parseCreditsNumber(text: String): Double? {
 private fun formatCreditsTotal(v: Double): String =
     if (v == Math.floor(v) && !v.isInfinite()) v.toLong().toString()
     else String.format(java.util.Locale.US, "%.2f", v)
+
+/** 豆包/云盘云端账号条目的统一结构（cookie 字段：豆包=cookie串，云盘=authorization串）。 */
+private data class WebCloudAccount(
+    val label: String, val cookie: String, val uid: String, val nickname: String
+)
+
+/** 解析豆包/云盘云端 accounts.json（snake_case），手动逐字段兜底 null。 */
+private fun parseCloudWebAccounts(raw: String, channel: String): List<WebCloudAccount> {
+    val out = mutableListOf<WebCloudAccount>()
+    try {
+        val arr = com.google.gson.JsonParser.parseString(raw).asJsonArray
+        for (el in arr) {
+            if (!el.isJsonObject) continue
+            val o = el.asJsonObject
+            fun s(vararg keys: String): String {
+                for (k in keys) {
+                    val v = o.get(k)
+                    if (v != null && !v.isJsonNull) {
+                        val t = v.asString.trim()
+                        if (t.isNotBlank()) return t
+                    }
+                }
+                return ""
+            }
+            val cred = if (channel == "mcloud") s("authorization", "access_token", "token", "cookie")
+            else s("cookie", "cookie_header", "access_token")
+            val uid = s("uid", "user_id", "userId")
+            if (cred.isBlank() || uid.isBlank()) continue
+            out.add(WebCloudAccount(s("label", "nickname"), cred, uid, s("nickname", "label")))
+        }
+    } catch (e: Exception) { /* 解析失败返回空 */ }
+    return out
+}

@@ -246,12 +246,49 @@ object ChannelConfigs {
         prefixModelIds = false,
     )
 
+    // ---------- 豆包（字节） ----------
+    val DOUBAO: OpenAiChannelConfig = OpenAiChannelConfig(
+        prefix = "doubao", ownedBy = "doubao",
+        baseUrl = "https://www.doubao.com", chatPath = "/chat/completion",
+        extraHeaders = emptyMap(),
+        models = listOf(
+            "auto" to "auto", "doubao-2.1-lite" to "Doubao-2.1-Lite", "doubao-fast" to "Doubao-Fast",
+            "doubao-expert" to "Doubao-Expert", "doubao-2.1-pro" to "Doubao-2.1-Pro",
+            "deepseek-v4-flash" to "DeepSeek-V4-Flash", "glm-5.4" to "GLM-5.4",
+            "qwen4-max" to "Qwen4-Max", "kimi-k3.1-pro" to "Kimi-K3.1-Pro",
+            "kimi-k3.1-pro-fast" to "Kimi-K3.1-Pro-Fast", "kimi-k3" to "Kimi-K3",
+            "glm-5.3" to "GLM-5.3", "glm-5.3-flash" to "GLM-5.3-Flash",
+            "deepseek-v4-pro" to "DeepSeek-V4-Pro", "qwen3.8-max" to "Qwen3.8-Max",
+            "qwen3.8-flash" to "Qwen3.8-Flash", "mimo-v2.6-pro" to "MiMo-V2.6-Pro",
+            "mimo-v2.6-flash" to "MiMo-V2.6-Flash",
+        ),
+        prefixModelIds = false,
+    )
+
+    // ---------- 中国移动云盘（灵犀） ----------
+    val MCLOUD: OpenAiChannelConfig = OpenAiChannelConfig(
+        prefix = "mcloud", ownedBy = "mcloud",
+        baseUrl = "https://ai.yun.139.com", chatPath = "/api/outer/assistant/chat/v2/add",
+        extraHeaders = emptyMap(),
+        models = listOf(
+            "blian_qwen38_max" to "Qwen3.8-Max", "huoshan_deepseek_v4_1_flash" to "DeepSeek-V4.1-Flash",
+            "huoshan_glm_5_3" to "GLM-5.3", "blian_qwen38_flash" to "Qwen3.8-Flash",
+            "blian_deepseek_v4_pro" to "DeepSeek-V4-Pro", "blian_deepseek_v4_flash" to "DeepSeek-V4-Flash",
+            "moma_glm_5_2" to "GLM-5.2", "blian_qwen37_plus" to "Qwen3.7-Plus",
+            "blian_qwen36_plus" to "Qwen3.6-Plus", "blian_qwen35_plus" to "Qwen3.5-Plus",
+            "jiutian" to "九天大模型", "vlm_huoshan_2_0_lite_thinking_vision" to "Seed-2.0-Lite",
+        ),
+        prefixModelIds = false,
+    )
+
     /** 按模型 id 识别渠道前缀（返回渠道配置；null = 走 Trae 默认） */
     fun byModel(model: String): OpenAiChannelConfig? = when {
         model.startsWith("${LOOMY.prefix}/") -> LOOMY
         model.startsWith("${BUDDY.prefix}/") -> BUDDY
         model.startsWith("${QODERCN.prefix}/") -> QODERCN
         model.startsWith("${LOBSTERAI.prefix}/") -> LOBSTERAI
+        model.startsWith("${DOUBAO.prefix}/") -> DOUBAO
+        model.startsWith("${MCLOUD.prefix}/") -> MCLOUD
         else -> null
     }
 
@@ -261,6 +298,8 @@ object ChannelConfigs {
         BUDDY.prefix -> BUDDY
         QODERCN.prefix -> QODERCN
         LOBSTERAI.prefix -> LOBSTERAI
+        DOUBAO.prefix -> DOUBAO
+        MCLOUD.prefix -> MCLOUD
         else -> null
     }
 }

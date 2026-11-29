@@ -66,6 +66,8 @@ class LocalApiServer(
         8789 -> "buddy"
         8790 -> "qodercn"
         8791 -> "lobsterai"
+        8792 -> "doubao"
+        8793 -> "mcloud"
         else -> "trae"
     }
     private val portMax: Int = basePort + 9

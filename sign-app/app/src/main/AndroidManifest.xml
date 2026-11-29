@@ -71,6 +71,20 @@
             android:exported="false"
             android:launchMode="singleTask" />
 
+        <activity
+            android:name=".ui.DoubaoLoginActivity"
+            android:exported="false"
+            android:launchMode="singleTask" />
+
+        <activity
+            android:name=".ui.McloudLoginActivity"
+            android:exported="false"
+            android:launchMode="singleTask" />
+
+        <activity
+            android:name=".ui.WebAccountDetailActivity"
+            android:exported="false" />
+
         <!-- OpenAI 兼容网关前台服务 -->
         <service
             android:name=".service.GatewayService"

@@ -1,63 +1,42 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp"
-    android:height="108dp"
-    android:viewportWidth="108"
-    android:viewportHeight="108">
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
 
-    <!-- 怀表吊环 -->
-    <path
-        android:strokeColor="#FFFFFF"
-        android:strokeWidth="5"
+    <!-- 外轨道环 -->
+    <path android:strokeColor="#FFFFFF" android:strokeAlpha="0.28" android:strokeWidth="1.8"
         android:fillColor="#00000000"
-        android:pathData="M54,22 m-6,0 a6,6 0 1 1 12,0 a6,6 0 1 1 -12,0" />
-
-    <!-- 吊环连接表冠 -->
-    <path
-        android:strokeColor="#FFFFFF"
-        android:strokeWidth="5"
-        android:pathData="M54,28 L54,34" />
-
-    <!-- 表盘圆环 -->
-    <path
-        android:strokeColor="#FFFFFF"
-        android:strokeWidth="5"
+        android:pathData="M54,26 m-28,0 a28,28 0 1 1 56,0 a28,28 0 1 1 -56,0" />
+    <path android:strokeColor="#FFFFFF" android:strokeAlpha="0.22" android:strokeWidth="1.6"
         android:fillColor="#00000000"
-        android:pathData="M54,58 m-26,0 a26,26 0 1 1 52,0 a26,26 0 1 1 -52,0" />
+        android:pathData="M54,26 m-19,0 a19,19 0 1 1 38,0 a19,19 0 1 1 -38,0" />
 
-    <!-- 简约刻度：12 / 3 / 6 / 9 -->
-    <path
-        android:strokeColor="#FFFFFF"
-        android:strokeWidth="5"
-        android:strokeLineCap="round"
-        android:pathData="M54,36 L54,40" />
-    <path
-        android:strokeColor="#FFFFFF"
-        android:strokeWidth="5"
-        android:strokeLineCap="round"
-        android:pathData="M72,58 L68,58" />
-    <path
-        android:strokeColor="#FFFFFF"
-        android:strokeWidth="5"
-        android:strokeLineCap="round"
-        android:pathData="M54,80 L54,76" />
-    <path
-        android:strokeColor="#FFFFFF"
-        android:strokeWidth="5"
-        android:strokeLineCap="round"
-        android:pathData="M36,58 L40,58" />
+    <!-- 三条中枢连线（浅蓝） -->
+    <path android:strokeColor="#5ADCFF" android:strokeWidth="3.4" android:strokeLineCap="round"
+        android:pathData="M54,54 L54,30" />
+    <path android:strokeColor="#5ADCFF" android:strokeWidth="3.4" android:strokeLineCap="round"
+        android:pathData="M54,54 L74,66" />
+    <path android:strokeColor="#5ADCFF" android:strokeWidth="3.4" android:strokeLineCap="round"
+        android:pathData="M54,54 L34,66" />
 
-    <!-- 时针 -->
-    <path
-        android:strokeColor="#FFFFFF"
-        android:strokeWidth="5"
-        android:strokeLineCap="round"
-        android:pathData="M54,58 L50,47" />
+    <!-- 中心网络核心（白色大脑/网络折线） -->
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="2.6" android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:fillColor="#00000000"
+        android:pathData="M47,51 L50,47 L58,47 L61,51" />
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="2.6" android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:fillColor="#00000000"
+        android:pathData="M47,51 L48,58 L54,62 L60,58 L61,51" />
+    <path android:strokeColor="#5ADCFF" android:strokeWidth="2" android:strokeLineCap="round"
+        android:pathData="M54,47 L54,62" />
 
-    <!-- 分针 -->
-    <path
-        android:strokeColor="#FFFFFF"
-        android:strokeWidth="5"
-        android:strokeLineCap="round"
-        android:pathData="M54,58 L63,50" />
+    <!-- 三个卫星节点（浅蓝，白环） -->
+    <path android:strokeColor="#FFFFFF" android:strokeAlpha="0.75" android:strokeWidth="1.6" android:fillColor="#00000000"
+        android:pathData="M54,23 m-6,0 a6,6 0 1 1 12,0 a6,6 0 1 1 -12,0" />
+    <path android:fillColor="#5ADCFF" android:pathData="M54,27 m-4.2,0 a4.2,4.2 0 1 1 8.4,0 a4.2,4.2 0 1 1 -8.4,0" />
+    <path android:strokeColor="#FFFFFF" android:strokeAlpha="0.75" android:strokeWidth="1.6" android:fillColor="#00000000"
+        android:pathData="M74,66 m-6,0 a6,6 0 1 1 12,0 a6,6 0 1 1 -12,0" />
+    <path android:fillColor="#5ADCFF" android:pathData="M74,66 m-4.2,0 a4.2,4.2 0 1 1 8.4,0 a4.2,4.2 0 1 1 -8.4,0" />
+    <path android:strokeColor="#FFFFFF" android:strokeAlpha="0.75" android:strokeWidth="1.6" android:fillColor="#00000000"
+        android:pathData="M34,66 m-6,0 a6,6 0 1 1 12,0 a6,6 0 1 1 -12,0" />
+    <path android:fillColor="#5ADCFF" android:pathData="M34,66 m-4.2,0 a4.2,4.2 0 1 1 8.4,0 a4.2,4.2 0 1 1 -8.4,0" />
 </vector>

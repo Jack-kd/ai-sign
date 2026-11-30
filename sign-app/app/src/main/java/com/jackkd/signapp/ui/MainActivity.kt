@@ -1280,6 +1280,12 @@ class MainActivity : AppCompatActivity() {
             HomeApiCard("LobsterAI", GatewayStore.CH_LOBSTERAI,
                 R.id.apiBtnLobster, R.id.apiPanelLobster, R.id.apiUrlLobster,
                 R.id.apiCopyUrlLobster, R.id.apiKeyLobster, R.id.apiEyeLobster, R.id.apiCopyKeyLobster),
+            HomeApiCard("豆包", GatewayStore.CH_DOUBAO,
+                R.id.apiBtnDoubao, R.id.apiPanelDoubao, R.id.apiUrlDoubao,
+                R.id.apiCopyUrlDoubao, R.id.apiKeyDoubao, R.id.apiEyeDoubao, R.id.apiCopyKeyDoubao),
+            HomeApiCard("中国移动云盘", GatewayStore.CH_MCLOUD,
+                R.id.apiBtnMcloud, R.id.apiPanelMcloud, R.id.apiUrlMcloud,
+                R.id.apiCopyUrlMcloud, R.id.apiKeyMcloud, R.id.apiEyeMcloud, R.id.apiCopyKeyMcloud),
         )
     }
 
@@ -1372,6 +1378,8 @@ class MainActivity : AppCompatActivity() {
         GatewayStore.CH_BUDDY -> R.id.rowInfoWb
         GatewayStore.CH_QODERCN -> R.id.rowInfoQc
         GatewayStore.CH_LOBSTERAI -> R.id.rowInfoLobster
+        GatewayStore.CH_DOUBAO -> R.id.rowInfoDoubao
+        GatewayStore.CH_MCLOUD -> R.id.rowInfoMcloud
         else -> R.id.rowInfoTrae
     }
 
@@ -2810,7 +2818,7 @@ private fun showGithubDialog() {
                     valid.add(ua.uid)
                     doubaoAccountStore.addOrUpdate(DoubaoAccount(
                         id = "cloud_doubao_" + ua.uid,
-                        label = ua.label.ifBlank { "豆包" },
+                        label = ua.label.takeIf { it.isNotBlank() && it != ua.uid && !it.matches(Regex("[0-9a-fA-F]{16,}")) } ?: "豆包",
                         credentials = com.jackkd.signapp.data.DoubaoCredentials(
                             cookie = ua.cookie, uid = ua.uid, nickname = ua.nickname)
                     ))
@@ -4129,7 +4137,7 @@ private fun showGithubDialog() {
                         if (ua.uid.isBlank()) continue
                         valid.add(ua.uid)
                         doubaoAccountStore.addOrUpdate(DoubaoAccount(
-                            id = "cloud_doubao_" + ua.uid, label = ua.label.ifBlank { "豆包" },
+                            id = "cloud_doubao_" + ua.uid, label = ua.label.takeIf { it.isNotBlank() && it != ua.uid && !it.matches(Regex("[0-9a-fA-F]{16,}")) } ?: "豆包",
                             credentials = com.jackkd.signapp.data.DoubaoCredentials(ua.cookie, ua.uid, ua.nickname)))
                     }
                     doubaoAccountStore.retainUids(valid)
@@ -4141,7 +4149,7 @@ private fun showGithubDialog() {
                         if (ua.uid.isBlank()) continue
                         valid.add(ua.uid)
                         mcloudAccountStore.addOrUpdate(McloudAccount(
-                            id = "cloud_mcloud_" + ua.uid, label = ua.label.ifBlank { "中国移动云盘" },
+                            id = "cloud_mcloud_" + ua.uid, label = ua.label.takeIf { it.isNotBlank() && it != ua.uid } ?: "中国移动云盘",
                             credentials = com.jackkd.signapp.data.McloudCredentials(ua.cookie, ua.uid, ua.nickname)))
                     }
                     mcloudAccountStore.retainUids(valid)

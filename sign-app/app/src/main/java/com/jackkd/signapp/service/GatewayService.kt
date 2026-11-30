@@ -59,6 +59,8 @@ class GatewayService : Service() {
         const val PORT_BUDDY = 8789
         const val PORT_QODERCN = 8790
         const val PORT_LOBSTERAI = 8791
+        const val PORT_DOUBAO = 8792
+        const val PORT_MCLOUD = 8793
 
         private val CHANNELS = mapOf(
             GatewayStore.CH_TRAE to PORT_TRAE,
@@ -66,6 +68,8 @@ class GatewayService : Service() {
             GatewayStore.CH_BUDDY to PORT_BUDDY,
             GatewayStore.CH_QODERCN to PORT_QODERCN,
             GatewayStore.CH_LOBSTERAI to PORT_LOBSTERAI,
+            GatewayStore.CH_DOUBAO to PORT_DOUBAO,
+            GatewayStore.CH_MCLOUD to PORT_MCLOUD,
         )
 
         /** 渠道名 → 服务状态 */
@@ -176,11 +180,13 @@ class GatewayService : Service() {
         val basePort = CHANNELS[channel] ?: PORT_TRAE
         val qoderCnStore = QoderCnAccountStore(this)
         val lobsteraiStore = LobsteraiAccountStore(this)
+        val doubaoStore = com.jackkd.signapp.data.DoubaoAccountStore(this)
+        val mcloudStore = com.jackkd.signapp.data.McloudAccountStore(this)
         // Qoder 中国版签名 WASM 只在 8790 端口加载（其它渠道不占这 292KB 内存）
         val qoderCnWasm = if (channel == GatewayStore.CH_QODERCN) loadQoderCnWasm() else null
         val srv = LocalApiServer(
             store, accountStore, loomyStore, workBuddyStore, basePort,
-            qoderCnStore, lobsteraiStore, qoderCnWasm
+            qoderCnStore, lobsteraiStore, doubaoStore, mcloudStore, qoderCnWasm
         )
         liveServers[channel] = srv
         srv.callLogStore = CallLogStore(this)
@@ -292,6 +298,10 @@ class GatewayService : Service() {
                     GatewayStore.CH_BUDDY -> "WorkBuddy"
                     GatewayStore.CH_QODERCN -> "Qoder中国版"
                     GatewayStore.CH_LOBSTERAI -> "LobsterAI"
+                    GatewayStore.CH_DOUBAO -> "豆包"
+                    GatewayStore.CH_MCLOUD -> "中国移动云盘"
+                    GatewayStore.CH_DOUBAO -> "豆包"
+                    GatewayStore.CH_MCLOUD -> "中国移动云盘"
                     else -> "TRAE"
                 }
                 "$name:${portOf(ch)}"

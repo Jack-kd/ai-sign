@@ -6,6 +6,8 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Bitmap
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.util.Base64
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
@@ -44,6 +46,14 @@ class McloudLoginActivity : AppCompatActivity() {
 
     @Volatile private var caughtToken = ""
     @Volatile private var caughtPhone = ""
+    private val handler = Handler(Looper.getMainLooper())
+    @Volatile private var captured = false
+    private val autoRunnable = object : Runnable {
+        override fun run() {
+            if (!captured) tryAutoSave()
+            if (!captured) handler.postDelayed(this, 2000)
+        }
+    }
 
     // 注入页面：hook JSON.parse / fetch / XHR，抓登录响应里的 token 与手机号。
     private val hookJs = """javascript:(function(){
@@ -79,7 +89,7 @@ setInterval(function(){try{var ls=localStorage.getItem('simplifyAccount');if(ls&
         btnCopy = findViewById(R.id.btnWebCopyStatus)
         findViewById<TextView>(R.id.tvWebTitle).text = "中国移动云盘 · 网页登录"
         findViewById<TextView>(R.id.tvWebHint).text =
-            "在下方网页中用手机号 + 短信验证码登录中国移动云盘（yun.139.com）。登录成功后点上方「抓取凭证」，App 会自动读取令牌并保存。"
+            "在下方网页中用手机号 + 短信验证码登录中国移动云盘（yun.139.com）。登录成功后会自动抓取令牌并保存账号；要添加下一个账号请点下方「添加下一个账号」。"
 
         CookieManager.getInstance().setAcceptCookie(true)
         webView.settings.apply {
@@ -98,11 +108,12 @@ setInterval(function(){try{var ls=localStorage.getItem('simplifyAccount');if(ls&
                     val o = org.json.JSONObject(json)
                     if (o.has("authorization")) {
                         val a = o.getString("authorization")
-                        runOnUiThread {
-                            tvStatus.text = "已抓到授权头，点「抓取凭证」保存。"
-                        }
-                        // 完整 Basic 串直接可用
+                        // 完整 Basic 串直接可用；自动保存交给轮询
                         caughtToken = a
+                        runOnUiThread {
+                            tvStatus.text = "已抓到授权头，正在自动保存…"
+                            tryAutoSave()
+                        }
                     } else if (o.has("token")) {
                         caughtToken = o.getString("token")
                     }
@@ -116,13 +127,14 @@ setInterval(function(){try{var ls=localStorage.getItem('simplifyAccount');if(ls&
             }
             override fun onPageFinished(view: WebView?, url: String?) {
                 webView.evaluateJavascript(hookJs, null)
-                val t = if (caughtToken.isNotBlank()) "（已抓到令牌）" else ""
-                tvStatus.text = "页面已加载$t：$url\n登录成功后点上方「抓取凭证」。"
+                tvStatus.text = "页面已加载：$url\n登录后会自动抓取令牌…"
             }
         }
         webView.loadUrl("https://yun.139.com/w/#/")
+        handler.postDelayed(autoRunnable, 2000)
 
-        findViewById<TextView>(R.id.btnGrabCred).setOnClickListener { grabCredential() }
+        findViewById<TextView>(R.id.btnGrabCred).setOnClickListener { grabCredential(quiet = false) }
+        findViewById<TextView>(R.id.btnSwitchAccount).setOnClickListener { clearLoginAndReload() }
         btnCopy.setOnClickListener {
             val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             cm.setPrimaryClip(ClipData.newPlainText("mcloud_status", tvStatus.text))
@@ -130,13 +142,31 @@ setInterval(function(){try{var ls=localStorage.getItem('simplifyAccount');if(ls&
         }
     }
 
+    /** 切换账号：清掉云盘网页登录态（Cookie + localStorage），重新打开登录页。 */
+    private fun clearLoginAndReload() {
+        captured = false
+        caughtToken = ""; caughtPhone = ""
+        CookieManager.getInstance().removeAllCookie()
+        webView.clearCache(true)
+        webView.clearFormData()
+        webView.evaluateJavascript("javascript:try{localStorage.clear()}catch(e){}", null)
+        webView.loadUrl("https://yun.139.com/w/#/")
+        tvStatus.text = "已清除网页登录态，请登录下一个云盘账号（登录后自动抓取）。"
+        if (!handler.hasCallbacks(autoRunnable)) handler.postDelayed(autoRunnable, 2000)
+    }
+
+    /** 自动保存（静默）：仅当已有完整令牌时才尝试，失败不打扰。 */
+    private fun tryAutoSave() {
+        if (caughtToken.isBlank()) return
+        grabCredential(quiet = true)
+    }
+
     /** 把抓到的 token 拼成 Basic 串并保存；若直接抓到 Basic 串则用它。 */
-    private fun grabCredential() {
+    private fun grabCredential(quiet: Boolean) {
         var token = caughtToken
         var phone = caughtPhone
         if (token.isBlank()) {
-            tvStatus.text = "还没抓到令牌。请确认已在下方网页登录云盘（注入钩子需要能看到登录响应），登录后再点。"
-            btnCopy.visibility = TextView.VISIBLE
+            if (!quiet) { tvStatus.text = "还没抓到令牌。请确认已在下方网页登录云盘，登录后再试。"; btnCopy.visibility = TextView.VISIBLE }
             return
         }
         var authHeader = token
@@ -148,8 +178,7 @@ setInterval(function(){try{var ls=localStorage.getItem('simplifyAccount');if(ls&
                 phone = m?.value?.takeIf { it.matches(Regex("1[3-9]\\d{9}")) } ?: ""
             }
             if (phone.isBlank()) {
-                tvStatus.text = "抓到令牌但缺手机号，无法拼 Basic 串。请先在网页里登录完整手机号，再重试。（token 前 12 位：${token.take(12)}）"
-                btnCopy.visibility = TextView.VISIBLE
+                if (!quiet) { tvStatus.text = "抓到令牌但缺手机号，无法拼 Basic 串。请先在网页里登录完整手机号，再重试。（token 前 12 位：${token.take(12)}）"; btnCopy.visibility = TextView.VISIBLE }
                 return
             }
             val raw = "mobile:$phone:$token"
@@ -162,10 +191,11 @@ setInterval(function(){try{var ls=localStorage.getItem('simplifyAccount');if(ls&
             dec.split(":").getOrNull(1)?.takeIf { it.matches(Regex("1[3-9]\\d{9}")) } ?: phone
         } catch (e: Exception) { phone }
         if (mobile.isBlank()) {
-            tvStatus.text = "无法解析手机号，凭证未保存。请重新登录后再试。"
-            btnCopy.visibility = TextView.VISIBLE
+            if (!quiet) { tvStatus.text = "无法解析手机号，凭证未保存。请重新登录后再试。"; btnCopy.visibility = TextView.VISIBLE }
             return
         }
+        captured = true
+        tvStatus.text = "✓ 已自动抓取到登录令牌，正在保存账号…"
         saveAccount(McloudCredentials(authHeader = authHeader, mobile = mobile, nickname = ""))
     }
 
@@ -186,6 +216,11 @@ setInterval(function(){try{var ls=localStorage.getItem('simplifyAccount');if(ls&
                 tvStatus.text = "${tvStatus.text}\n凭证已保存到本地（未授权 GitHub，暂不上传）。"
             }
         }
+    }
+
+    override fun onDestroy() {
+        handler.removeCallbacks(autoRunnable)
+        super.onDestroy()
     }
 
     private fun uploadToCloud() {

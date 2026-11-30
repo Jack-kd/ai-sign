@@ -43,12 +43,7 @@ class McloudAccountStore(context: Context) {
             }
         }
         val label = account.label.ifBlank {
-            account.credentials.nickname.ifBlank {
-                account.credentials.mobile.ifBlank {
-                    com.jackkd.signapp.net.AccountName.derive(account.credentials.authHeader, account.credentials.mobile)
-                        .ifBlank { nextLabel() }
-                }
-            }
+            account.credentials.nickname.ifBlank { nextLabel() }
         }
         val acc = account.copy(label = label)
         list.add(acc); save(list); return acc

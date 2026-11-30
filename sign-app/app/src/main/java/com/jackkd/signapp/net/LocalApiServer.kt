@@ -1,6 +1,7 @@
 package com.jackkd.signapp.net
 
 import android.util.Log
+import kotlinx.coroutines.runBlocking
 import com.jackkd.signapp.data.AccountStore
 import com.jackkd.signapp.data.CallLogStore
 import com.jackkd.signapp.data.GatewayCallLog
@@ -50,6 +51,8 @@ class LocalApiServer(
     private val basePort: Int = 8787,
     private val qoderCnStore: QoderCnAccountStore? = null,
     private val lobsteraiStore: LobsteraiAccountStore? = null,
+    private val doubaoStore: com.jackkd.signapp.data.DoubaoAccountStore? = null,
+    private val mcloudStore: com.jackkd.signapp.data.McloudAccountStore? = null,
     /** Qoder 中国版签名用的 WASM 字节（null = 本端口不是 qodercn，或资源读取失败） */
     private val qoderCnWasm: ByteArray? = null,
 ) {
@@ -411,6 +414,12 @@ class LocalApiServer(
             "qodercn" -> {
                 handleQoderCnChat(w, body, wantStream, recorder)
             }
+            "doubao" -> {
+                handleDoubaoChat(w, body, wantStream, recorder)
+            }
+            "mcloud" -> {
+                handleMcloudChat(w, body, wantStream, recorder)
+            }
             "lobsterai" -> {
                 // LobsterAI 即使请求 stream:false 也强制回 SSE，
                 // 但通用 chatStream 本来就把上游 stream 置 true 并聚合，
@@ -506,6 +515,58 @@ class LocalApiServer(
         }
     }
 
+    /** 豆包私有协议转发（账号列表 → DoubaoGateway）。 */
+    private fun handleDoubaoChat(w: W, body: String, wantStream: Boolean, recorder: CallRecorder?) {
+        val accounts = doubaoStore?.load().orEmpty()
+        if (accounts.isEmpty()) {
+            failChannel(w, "没有可用的豆包账号，请先在应用里登录", wantStream)
+            recorder?.finish(false, "没有可用的豆包账号"); return
+        }
+        val sink: (String) -> Unit = recorder?.wrap { frame ->
+            if (wantStream) w.sseFrame(frame) else w.json(200, frame)
+        } ?: { frame -> if (wantStream) w.sseFrame(frame) else w.json(200, frame) }
+        val ok = runBlocking {
+            DoubaoGateway.chatStream(
+                body = body, accounts = accounts,
+                authOf = { (it as com.jackkd.signapp.data.DoubaoAccount).credentials.cookie },
+                uidOf = { (it as com.jackkd.signapp.data.DoubaoAccount).credentials.uid },
+                labelOf = { (it as com.jackkd.signapp.data.DoubaoAccount).label },
+                completeOf = { (it as com.jackkd.signapp.data.DoubaoAccount).credentials.isComplete() },
+                preferUid = store.preferUid, accountOrder = store.accountOrder(GatewayStore.CH_DOUBAO),
+                wantStream = wantStream, recvChunk = sink,
+                onAttempt = { label -> recorder?.lastAccount = label }
+            )
+        }
+        finishChannel(w, wantStream, ok)
+        recorder?.finish(ok, if (ok) "" else (recorder.error.ifEmpty { "doubao 转发失败" }))
+    }
+
+    /** 中国移动云盘私有协议转发（账号列表 → McloudGateway）。 */
+    private fun handleMcloudChat(w: W, body: String, wantStream: Boolean, recorder: CallRecorder?) {
+        val accounts = mcloudStore?.load().orEmpty()
+        if (accounts.isEmpty()) {
+            failChannel(w, "没有可用的中国移动云盘账号，请先在应用里登录", wantStream)
+            recorder?.finish(false, "没有可用的中国移动云盘账号"); return
+        }
+        val sink: (String) -> Unit = recorder?.wrap { frame ->
+            if (wantStream) w.sseFrame(frame) else w.json(200, frame)
+        } ?: { frame -> if (wantStream) w.sseFrame(frame) else w.json(200, frame) }
+        val ok = runBlocking {
+            McloudGateway.chatStream(
+                body = body, accounts = accounts,
+                authOf = { (it as com.jackkd.signapp.data.McloudAccount).credentials.authHeader },
+                uidOf = { (it as com.jackkd.signapp.data.McloudAccount).credentials.mobile },
+                labelOf = { (it as com.jackkd.signapp.data.McloudAccount).label },
+                completeOf = { (it as com.jackkd.signapp.data.McloudAccount).credentials.isComplete() },
+                preferUid = store.preferUid, accountOrder = store.accountOrder(GatewayStore.CH_MCLOUD),
+                wantStream = wantStream, recvChunk = sink,
+                onAttempt = { label -> recorder?.lastAccount = label }
+            )
+        }
+        finishChannel(w, wantStream, ok)
+        recorder?.finish(ok, if (ok) "" else (recorder.error.ifEmpty { "mcloud 转发失败" }))
+    }
+
     /** QoderCnAccount → 网关需要的四个字段（避免网关依赖具体账号类型） */
     private val QODERCN_ACCESSORS = object : QoderCnGateway.AccountAccessors {
         override fun token(account: Any?): String =
@@ -596,6 +657,8 @@ class LocalApiServer(
             // 直接用静态表 —— 也是唯一能保证「8790 上只出现本渠道模型」的做法
             GatewayStore.CH_QODERCN -> fetchQoderCnModelsFromAccount()
             GatewayStore.CH_LOBSTERAI -> ChannelConfigs.LOBSTERAI.toModelsArray()
+            GatewayStore.CH_DOUBAO -> ChannelConfigs.DOUBAO.toModelsArray()
+            GatewayStore.CH_MCLOUD -> ChannelConfigs.MCLOUD.toModelsArray()
             else -> defaultTraeModels()
         }
     }
@@ -648,6 +711,8 @@ class LocalApiServer(
                 GatewayStore.CH_BUDDY -> fetchBuddyModelsFromAccount()
                 GatewayStore.CH_QODERCN -> fetchQoderCnModelsFromAccount()
                 GatewayStore.CH_LOBSTERAI -> fetchLobsteraiModelsFromAccount()
+                GatewayStore.CH_DOUBAO -> ChannelConfigs.DOUBAO.toModelsArray()
+                GatewayStore.CH_MCLOUD -> ChannelConfigs.MCLOUD.toModelsArray()
                 else -> fetchTraeModelsFromAccount()
             }
             if (arr.length() > 0) {
@@ -678,6 +743,8 @@ class LocalApiServer(
                     // Qoder 中国版已找到 WASM 签名模型目录端点，动态拉取（跨天刷新）
                     GatewayStore.CH_QODERCN -> fetchQoderCnModelsFromAccount()
                     GatewayStore.CH_LOBSTERAI -> fetchLobsteraiModelsFromAccount()
+                    GatewayStore.CH_DOUBAO -> ChannelConfigs.DOUBAO.toModelsArray()
+                    GatewayStore.CH_MCLOUD -> ChannelConfigs.MCLOUD.toModelsArray()
                     else -> fetchTraeModelsFromAccount()
                 }
                 if (arr.length() > 0) {

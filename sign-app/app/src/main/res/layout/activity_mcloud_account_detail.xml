@@ -23,8 +23,11 @@
 
             <TextView
                 android:id="@+id/tvMcloudDetailLabel"
-                android:layout_width="wrap_content"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:maxLines="2"
+                android:ellipsize="middle"
                 android:text="账号"
                 android:textColor="@color/white"
                 android:textSize="22sp"
@@ -41,11 +44,6 @@
                 android:textColor="@color/white"
                 android:textSize="18sp"
                 android:contentDescription="重命名账号" />
-
-            <View
-                android:layout_width="0dp"
-                android:layout_height="1dp"
-                android:layout_weight="1" />
 
             <TextView
                 android:layout_width="wrap_content"

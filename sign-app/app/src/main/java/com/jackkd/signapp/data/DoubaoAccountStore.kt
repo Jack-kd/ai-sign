@@ -43,10 +43,7 @@ class DoubaoAccountStore(context: Context) {
             }
         }
         val label = account.label.ifBlank {
-            account.credentials.nickname.ifBlank {
-                com.jackkd.signapp.net.AccountName.derive(account.credentials.cookie, account.credentials.uid)
-                    .ifBlank { nextLabel() }
-            }
+            account.credentials.nickname.ifBlank { nextLabel() }
         }
         val acc = account.copy(label = label)
         list.add(acc); save(list); return acc

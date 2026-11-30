@@ -6,6 +6,8 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Bitmap
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.webkit.CookieManager
 import android.webkit.WebSettings
 import android.webkit.WebView
@@ -38,6 +40,14 @@ class DoubaoLoginActivity : AppCompatActivity() {
     private lateinit var webView: WebView
     private lateinit var tvStatus: TextView
     private lateinit var btnCopy: TextView
+    private val handler = Handler(Looper.getMainLooper())
+    private var captured = false
+    private val autoRunnable = object : Runnable {
+        override fun run() {
+            if (!captured) tryGrab(quiet = true)
+            if (!captured) handler.postDelayed(this, 2000)
+        }
+    }
 
     private val requiredCookies = listOf(
         "sessionid", "sessionid_ss", "sid_tt", "sid_guard",
@@ -58,7 +68,7 @@ class DoubaoLoginActivity : AppCompatActivity() {
         btnCopy = findViewById(R.id.btnWebCopyStatus)
         findViewById<TextView>(R.id.tvWebTitle).text = "豆包 · 网页登录"
         findViewById<TextView>(R.id.tvWebHint).text =
-            "在下方网页中用手机号/扫码登录豆包（doubao.com）。登录成功后点上方「抓取凭证」按钮，App 会自动读取登录 Cookie 并保存账号。"
+            "在下方网页中用手机号/扫码登录豆包（doubao.com）。登录成功后会自动抓取 Cookie 并保存账号，无需手动点击；要添加下一个账号请点下方「添加下一个账号」。"
 
         val cm = CookieManager.getInstance()
         cm.setAcceptCookie(true)
@@ -75,12 +85,17 @@ class DoubaoLoginActivity : AppCompatActivity() {
                 tvStatus.text = "加载中：$url"
             }
             override fun onPageFinished(view: WebView?, url: String?) {
-                tvStatus.text = "页面已加载：$url\n登录成功后点上方「抓取凭证」。"
+                tvStatus.text = "页面已加载：$url\n登录后会自动抓取凭证…"
+                if (!captured) tryGrab(quiet = true)
             }
         }
         webView.loadUrl("https://www.doubao.com/")
+        handler.postDelayed(autoRunnable, 2000)
 
-        findViewById<TextView>(R.id.btnGrabCred).setOnClickListener { grabCredential() }
+        findViewById<TextView>(R.id.btnGrabCred).setOnClickListener { tryGrab(quiet = false) }
+        findViewById<TextView>(R.id.btnSwitchAccount).setOnClickListener {
+            clearLoginAndReload()
+        }
         btnCopy.setOnClickListener {
             val cm2 = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             cm2.setPrimaryClip(ClipData.newPlainText("doubao_status", tvStatus.text))
@@ -88,12 +103,23 @@ class DoubaoLoginActivity : AppCompatActivity() {
         }
     }
 
-    /** 从 CookieManager 读 doubao.com 的完整 Cookie，校验必需字段后保存账号。 */
-    private fun grabCredential() {
+    /** 切换账号：清掉豆包网页登录态（Cookie + 缓存），重新打开登录页。 */
+    private fun clearLoginAndReload() {
+        captured = false
+        val cm = CookieManager.getInstance()
+        cm.removeAllCookie()
+        webView.clearCache(true)
+        webView.clearFormData()
+        webView.loadUrl("https://www.doubao.com/")
+        tvStatus.text = "已清除网页登录态，请登录下一个豆包账号（登录后自动抓取）。"
+        if (!handler.hasCallbacks(autoRunnable)) handler.postDelayed(autoRunnable, 2000)
+    }
+
+    /** 从 CookieManager 读 doubao.com 的完整 Cookie，校验必需字段后保存账号。quiet=true 时不打扰。 */
+    private fun tryGrab(quiet: Boolean) {
         val raw = CookieManager.getInstance().getCookie("https://www.doubao.com/") ?: ""
         if (raw.isBlank()) {
-            tvStatus.text = "未读到 Cookie，请确认已在下方网页登录豆包。"
-            btnCopy.visibility = TextView.VISIBLE
+            if (!quiet) { tvStatus.text = "未读到 Cookie，请确认已在下方网页登录豆包。"; btnCopy.visibility = TextView.VISIBLE }
             return
         }
         // 按 ';' 拆成 k=v，只保留需要的（按固定顺序，与插件一致）
@@ -107,8 +133,7 @@ class DoubaoLoginActivity : AppCompatActivity() {
         }
         val missing = requiredCookies.filter { pairs[it].isNullOrBlank() }
         if (missing.isNotEmpty()) {
-            tvStatus.text = "Cookie 不完整，缺字段：${missing.joinToString(", ")}\n请确认已登录豆包网页版，再重试。"
-            btnCopy.visibility = TextView.VISIBLE
+            if (!quiet) { tvStatus.text = "Cookie 不完整，缺字段：${missing.joinToString(", ")}\n请确认已登录豆包网页版，再重试。"; btnCopy.visibility = TextView.VISIBLE }
             return
         }
         // 固定顺序拼 Cookie 串（必需 + 可选）
@@ -121,6 +146,8 @@ class DoubaoLoginActivity : AppCompatActivity() {
         val uid = pairs["uid_tt"]?.takeIf { it.isNotBlank() }
             ?: pairs["uid_tt_ss"]?.takeIf { it.isNotBlank() }
             ?: ("doubao_" + kotlin.math.abs(cookieHeader.hashCode()))
+        captured = true
+        tvStatus.text = "✓ 已自动抓取到登录 Cookie，正在保存账号…"
         saveAccount(DoubaoCredentials(cookie = cookieHeader, uid = uid, nickname = ""))
     }
 
@@ -141,6 +168,11 @@ class DoubaoLoginActivity : AppCompatActivity() {
                 tvStatus.text = "${tvStatus.text}\n凭证已保存到本地（未授权 GitHub，暂不上传）。"
             }
         }
+    }
+
+    override fun onDestroy() {
+        handler.removeCallbacks(autoRunnable)
+        super.onDestroy()
     }
 
     private fun uploadToCloud() {

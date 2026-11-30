@@ -73,4 +73,5 @@
     <color name="terminal_purple">#C586C0</color>
     <color name="channel_doubao">#00C2FF</color>
     <color name="channel_mcloud">#FF6A00</color>
+    <color name="ic_launcher_background">#195099</color>
 </resources>

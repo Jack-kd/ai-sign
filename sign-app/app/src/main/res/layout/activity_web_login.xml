@@ -85,4 +85,16 @@
         android:text="添加下一个账号（清除当前网页登录态）"
         android:textColor="@color/btn_info_text"
         android:textSize="13sp" />
+
+    <TextView
+        android:id="@+id/btnManualCred"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:background="@color/btn_info_bg"
+        android:gravity="center"
+        android:padding="10dp"
+        android:text="手动添加凭证（粘贴 Cookie / Basic 串）"
+        android:textColor="@color/btn_info_text"
+        android:textSize="13sp" />
 </LinearLayout>

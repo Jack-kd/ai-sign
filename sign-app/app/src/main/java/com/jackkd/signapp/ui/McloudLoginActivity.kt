@@ -14,9 +14,12 @@ import android.webkit.JavascriptInterface
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.view.LayoutInflater
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.textfield.TextInputEditText
 import androidx.lifecycle.lifecycleScope
 import com.jackkd.signapp.R
 import com.jackkd.signapp.data.GithubConfig
@@ -135,6 +138,7 @@ setInterval(function(){try{var ls=localStorage.getItem('simplifyAccount');if(ls&
 
         findViewById<TextView>(R.id.btnGrabCred).setOnClickListener { grabCredential(quiet = false) }
         findViewById<TextView>(R.id.btnSwitchAccount).setOnClickListener { clearLoginAndReload() }
+        findViewById<TextView>(R.id.btnManualCred).setOnClickListener { showManualCredDialog() }
         btnCopy.setOnClickListener {
             val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             cm.setPrimaryClip(ClipData.newPlainText("mcloud_status", tvStatus.text))
@@ -159,6 +163,58 @@ setInterval(function(){try{var ls=localStorage.getItem('simplifyAccount');if(ls&
     private fun tryAutoSave() {
         if (caughtToken.isBlank()) return
         grabCredential(quiet = true)
+    }
+
+    /** 手动添加凭证：粘贴 Basic 串，或「手机号:令牌」。 */
+    private fun showManualCredDialog() {
+        val view = LayoutInflater.from(this).inflate(R.layout.dialog_manual_auth, null)
+        val et = view.findViewById<TextInputEditText>(R.id.etAuthUrl)
+        et.hint = "Basic base64(mobile:手机号:令牌) 或 手机号:令牌"
+        MaterialAlertDialogBuilder(this)
+            .setTitle("手动添加中国移动云盘凭证")
+            .setMessage("从插件「模型中转」复制云盘凭证（Basic 开头），或输入 手机号:令牌。")
+            .setView(view)
+            .setPositiveButton("保存", { _, _ ->
+                val raw = et.text?.toString()?.trim() ?: ""
+                val creds = parseManualCredential(raw)
+                if (creds == null) {
+                    tvStatus.text = "凭证格式不对。需要 Basic base64(mobile:手机号:令牌)，或 手机号:令牌。"
+                    btnCopy.visibility = TextView.VISIBLE
+                    return@setPositiveButton
+                }
+                captured = true
+                tvStatus.text = "✓ 已手动导入云盘凭证，正在保存账号…"
+                saveAccount(creds)
+            })
+            .setNegativeButton("取消", null).show()
+    }
+
+    /** 解析手动输入：Basic 串 → 解出手机号；"手机号:令牌" → 拼 Basic。 */
+    private fun parseManualCredential(input: String): McloudCredentials? {
+        if (input.isBlank()) return null
+        var authHeader = input
+        var mobile = ""
+        if (input.startsWith("Basic ", ignoreCase = true)) {
+            authHeader = input
+            mobile = try {
+                val dec = String(Base64.decode(input.removePrefix("Basic ").trim(), Base64.DEFAULT), Charsets.UTF_8)
+                dec.split(":").getOrNull(1)?.takeIf { it.matches(Regex("1[3-9]\\d{9}")) } ?: ""
+            } catch (e: Exception) { "" }
+        } else {
+            // "手机号:令牌" 或 "mobile:手机号:令牌"
+            var rest = input
+            if (rest.startsWith("mobile:", ignoreCase = true)) rest = rest.removePrefix("mobile:")
+            val at = rest.indexOf(':')
+            if (at <= 0) return null
+            val phone = rest.substring(0, at).trim()
+            val token = rest.substring(at + 1).trim()
+            if (!phone.matches(Regex("1[3-9]\\d{9}")) || token.isBlank()) return null
+            val b64 = Base64.encodeToString("mobile:$phone:$token".toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
+            authHeader = "Basic $b64"
+            mobile = phone
+        }
+        if (mobile.isBlank()) return null
+        return McloudCredentials(authHeader = authHeader, mobile = mobile, nickname = "")
     }
 
     /** 把抓到的 token 拼成 Basic 串并保存；若直接抓到 Basic 串则用它。 */

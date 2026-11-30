@@ -12,9 +12,12 @@ import android.webkit.CookieManager
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.view.LayoutInflater
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.textfield.TextInputEditText
 import androidx.lifecycle.lifecycleScope
 import com.jackkd.signapp.R
 import com.jackkd.signapp.data.DoubaoAccount
@@ -96,6 +99,7 @@ class DoubaoLoginActivity : AppCompatActivity() {
         findViewById<TextView>(R.id.btnSwitchAccount).setOnClickListener {
             clearLoginAndReload()
         }
+        findViewById<TextView>(R.id.btnManualCred).setOnClickListener { showManualCredDialog() }
         btnCopy.setOnClickListener {
             val cm2 = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             cm2.setPrimaryClip(ClipData.newPlainText("doubao_status", tvStatus.text))
@@ -115,40 +119,63 @@ class DoubaoLoginActivity : AppCompatActivity() {
         if (!handler.hasCallbacks(autoRunnable)) handler.postDelayed(autoRunnable, 2000)
     }
 
-    /** 从 CookieManager 读 doubao.com 的完整 Cookie，校验必需字段后保存账号。quiet=true 时不打扰。 */
-    private fun tryGrab(quiet: Boolean) {
-        val raw = CookieManager.getInstance().getCookie("https://www.doubao.com/") ?: ""
-        if (raw.isBlank()) {
-            if (!quiet) { tvStatus.text = "未读到 Cookie，请确认已在下方网页登录豆包。"; btnCopy.visibility = TextView.VISIBLE }
-            return
-        }
-        // 按 ';' 拆成 k=v，只保留需要的（按固定顺序，与插件一致）
+    /** 手动添加凭证：粘贴完整 Cookie 串（支持带 "Cookie: " 前缀）。 */
+    private fun showManualCredDialog() {
+        val view = LayoutInflater.from(this).inflate(R.layout.dialog_manual_auth, null)
+        val et = view.findViewById<TextInputEditText>(R.id.etAuthUrl)
+        et.hint = "粘贴豆包 Cookie 串"
+        MaterialAlertDialogBuilder(this)
+            .setTitle("手动添加豆包凭证")
+            .setMessage("从浏览器复制完整 Cookie（需含 sessionid/uid_tt 等字段）粘贴到下方。")
+            .setView(view)
+            .setPositiveButton("保存", { _, _ ->
+                var raw = et.text?.toString()?.trim() ?: ""
+                if (raw.startsWith("Cookie:", ignoreCase = true)) raw = raw.removePrefix("Cookie:").trim()
+                val parsed = parseCookie(raw)
+                if (parsed == null) {
+                    tvStatus.text = "Cookie 不完整，缺字段：${requiredCookies.filter { !raw.contains("$it=") }.joinToString(", ")}\n请粘贴登录后浏览器里的完整 Cookie。"
+                    btnCopy.visibility = TextView.VISIBLE
+                    return@setPositiveButton
+                }
+                captured = true
+                tvStatus.text = "✓ 已手动导入 Cookie，正在保存账号…"
+                saveAccount(DoubaoCredentials(cookie = parsed.first, uid = parsed.second, nickname = ""))
+            })
+            .setNegativeButton("取消", null).show()
+    }
+
+    /** 解析 Cookie 串 → (规范化 cookieHeader, uid)；缺必需字段返回 null。 */
+    private fun parseCookie(raw: String): Pair<String, String>? {
+        if (raw.isBlank()) return null
         val pairs = LinkedHashMap<String, String>()
         for (part in raw.split(";")) {
             val at = part.indexOf('=')
             if (at <= 0) continue
-            val k = part.substring(0, at).trim()
-            val v = part.substring(at + 1).trim()
+            val k = part.substring(0, at).trim(); val v = part.substring(at + 1).trim()
             if (k.isNotEmpty() && v.isNotEmpty()) pairs[k] = v
         }
-        val missing = requiredCookies.filter { pairs[it].isNullOrBlank() }
-        if (missing.isNotEmpty()) {
-            if (!quiet) { tvStatus.text = "Cookie 不完整，缺字段：${missing.joinToString(", ")}\n请确认已登录豆包网页版，再重试。"; btnCopy.visibility = TextView.VISIBLE }
-            return
-        }
-        // 固定顺序拼 Cookie 串（必需 + 可选）
+        if (requiredCookies.any { pairs[it].isNullOrBlank() }) return null
         val ordered = ArrayList<String>()
         for (k in requiredCookies) ordered.add("$k=${pairs[k]}")
-        for (k in listOf("d_ticket", "s_v_web_id", "odin_tt")) {
-            if (!pairs[k].isNullOrBlank()) ordered.add("$k=${pairs[k]}")
-        }
+        for (k in listOf("d_ticket", "s_v_web_id", "odin_tt")) if (!pairs[k].isNullOrBlank()) ordered.add("$k=${pairs[k]}")
         val cookieHeader = ordered.joinToString("; ")
         val uid = pairs["uid_tt"]?.takeIf { it.isNotBlank() }
             ?: pairs["uid_tt_ss"]?.takeIf { it.isNotBlank() }
             ?: ("doubao_" + kotlin.math.abs(cookieHeader.hashCode()))
+        return cookieHeader to uid
+    }
+
+    /** 从 CookieManager 读 doubao.com 的完整 Cookie，校验必需字段后保存账号。quiet=true 时不打扰。 */
+    private fun tryGrab(quiet: Boolean) {
+        val raw = CookieManager.getInstance().getCookie("https://www.doubao.com/") ?: ""
+        val parsed = parseCookie(raw)
+        if (parsed == null) {
+            if (!quiet) { tvStatus.text = "未读到完整 Cookie，请先在下方网页登录豆包，或用「手动添加凭证」粘贴。"; btnCopy.visibility = TextView.VISIBLE }
+            return
+        }
         captured = true
         tvStatus.text = "✓ 已自动抓取到登录 Cookie，正在保存账号…"
-        saveAccount(DoubaoCredentials(cookie = cookieHeader, uid = uid, nickname = ""))
+        saveAccount(DoubaoCredentials(cookie = parsed.first, uid = parsed.second, nickname = ""))
     }
 
     private fun saveAccount(creds: DoubaoCredentials) {

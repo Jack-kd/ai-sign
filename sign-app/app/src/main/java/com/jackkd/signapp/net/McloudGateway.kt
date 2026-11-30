@@ -45,7 +45,6 @@ object McloudGateway {
     private fun lockOf(key: String): Any = locks.computeIfAbsent(key) { Any() }
 
     private val jsonType = "application/json".toMediaType()
-    private val sseType = "text/event-stream".toMediaType()
 
     private fun headers(auth: String, apiVersion: String, sse: Boolean): Map<String, String> {
         val h = mutableMapOf(
@@ -63,7 +62,9 @@ object McloudGateway {
     private fun post(url: String, auth: String, version: String, body: String, sse: Boolean): okhttp3.Response {
         val rb = Request.Builder().url(url)
         headers(auth, version, sse).forEach { (k, v) -> rb.header(k, v) }
-        return client.newCall(rb.post(body.toRequestBody(if (sse) sseType else jsonType)).build()).execute()
+        // 请求体永远是 JSON —— sse 只决定 accept 头（要 SSE 流），不能改 body 的 Content-Type，
+        // 否则上游返回 415 Unsupported Media Type（真实凭证实测 [3A]200 / [3B]415）。
+        return client.newCall(rb.post(body.toRequestBody(jsonType)).build()).execute()
     }
 
     /** userId = POST /user/getUser → data.userDomainId */

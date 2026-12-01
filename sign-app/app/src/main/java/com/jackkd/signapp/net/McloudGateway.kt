@@ -254,6 +254,7 @@ object McloudGateway {
                             frames.append(chunkFrame(id, model, textAcc.toString(), false))
                         }
                     }
+                    Unit
                 } catch (e: Exception) {
                     android.util.Log.w("McloudGateway", "转发异常: ${e.javaClass.simpleName}: ${e.message}")
                 }

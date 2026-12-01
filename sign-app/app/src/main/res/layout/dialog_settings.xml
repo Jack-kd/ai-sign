@@ -3,7 +3,7 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="vertical"
-    android:background="@drawable/bg_dialog_light_rounded"
+    android:background="@drawable/bg_dialog_glass"
     android:paddingTop="20dp"
     android:paddingBottom="8dp">
 
@@ -62,7 +62,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="两平台同步设置"
+                    android:text="统一签到时间"
                     android:textColor="@color/text_primary"
                     android:textSize="15sp"
                     android:textStyle="bold" />
@@ -71,7 +71,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:text="TRAE 和 WorkBuddy 设为同一时间"
+                    android:text="所有渠道设置同一时间签到"
                     android:textColor="@color/gray"
                     android:textSize="12sp" />
             </LinearLayout>
@@ -122,7 +122,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:text="立即触发 TRAE + WorkBuddy 签到"
+                    android:text="一键签到所有渠道"
                     android:textColor="@color/gray"
                     android:textSize="12sp" />
             </LinearLayout>
@@ -185,6 +185,16 @@
                 android:textSize="22sp" />
         </LinearLayout>
 
+        
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="›"
+                android:textColor="@color/gray"
+                android:textSize="22sp" />
+        </LinearLayout>
+
         <!-- 积分统计 -->
         <LinearLayout
             android:id="@+id/btnStatsEntry"
@@ -223,7 +233,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:text="今日 / 本周 / 本月领取与近 7 天趋势"
+                    android:text="全渠道今日 / 本月 / 累计领取与近 7 天趋势"
                     android:textColor="@color/gray"
                     android:textSize="12sp" />
             </LinearLayout>
@@ -235,8 +245,6 @@
                 android:textColor="@color/gray"
                 android:textSize="22sp" />
         </LinearLayout>
-
-    </LinearLayout>
 
         <!-- 云端凭证加密 -->
         <LinearLayout

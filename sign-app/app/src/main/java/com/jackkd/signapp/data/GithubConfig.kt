@@ -112,6 +112,30 @@ class GithubConfig(context: Context) {
         sp.edit().putInt("qc_schedule_hour", hour).putInt("qc_schedule_minute", minute).apply()
     }
 
+    // ===== Loomy 签到时间存储（独立）=====
+    fun spForLoomyScheduleHour(): Int = sp.getInt("loomy_schedule_hour", -1)
+    fun spForLoomyScheduleMinute(): Int = sp.getInt("loomy_schedule_minute", -1)
+
+    fun saveLoomySchedule(hour: Int, minute: Int) {
+        sp.edit().putInt("loomy_schedule_hour", hour).putInt("loomy_schedule_minute", minute).apply()
+    }
+
+    // ===== LobsterAI 签到时间存储（独立）=====
+    fun spForLobsterScheduleHour(): Int = sp.getInt("lobster_schedule_hour", -1)
+    fun spForLobsterScheduleMinute(): Int = sp.getInt("lobster_schedule_minute", -1)
+
+    fun saveLobsterSchedule(hour: Int, minute: Int) {
+        sp.edit().putInt("lobster_schedule_hour", hour).putInt("lobster_schedule_minute", minute).apply()
+    }
+
+    // ===== 豆包 签到时间存储（独立）=====
+    fun spForDoubaoScheduleHour(): Int = sp.getInt("doubao_schedule_hour", -1)
+    fun spForDoubaoScheduleMinute(): Int = sp.getInt("doubao_schedule_minute", -1)
+
+    fun saveDoubaoSchedule(hour: Int, minute: Int) {
+        sp.edit().putInt("doubao_schedule_hour", hour).putInt("doubao_schedule_minute", minute).apply()
+    }
+
     // ===== WorkBuddy 云端文件路径 =====
     val wbCredentialsPath: String = "scripts/workbuddy_accounts.json"
     val wbWorkflowPath: String = ".github/workflows/workbuddy-checkin.yml"
@@ -119,6 +143,22 @@ class GithubConfig(context: Context) {
     // ===== Qoder 中国版 云端文件路径 =====
     val qcCredentialsPath: String = "scripts/qodercn_accounts.json"
     val qcWorkflowPath: String = ".github/workflows/qodercn-checkin.yml"
+
+    // ===== Loomy 云端文件路径 =====
+    val loomyCredentialsPath: String = "scripts/loomy_accounts.json"
+    val loomyWorkflowPath: String = ".github/workflows/loomy-checkin.yml"
+
+    // ===== LobsterAI 云端文件路径 =====
+    val lobsterCredentialsPath: String = "scripts/lobsterai_accounts.json"
+    val lobsterWorkflowPath: String = ".github/workflows/lobsterai-checkin.yml"
+
+    // ===== 豆包 云端文件路径 =====
+    val doubaoCredentialsPath: String = "scripts/doubao_accounts.json"
+    val doubaoWorkflowPath: String = ".github/workflows/doubao-checkin.yml"
+
+    // ===== 中国移动云盘 云端文件路径 =====
+    val mcloudCredentialsPath: String = "scripts/mcloud_accounts.json"
+    val mcloudWorkflowPath: String = ".github/workflows/mcloud-checkin.yml"
 
     // ===== 已登录 GitHub 账号列表（支持多账号快速切换） =====
     fun savedAccounts(): List<GithubSavedAccount> {

@@ -57,7 +57,7 @@
                 android:paddingRight="8dp"
                 android:paddingTop="2dp"
                 android:paddingBottom="2dp"
-                android:text="WorkBuddy"
+                android:text="WorkBuddy_国内版"
                 android:textColor="@color/white"
                 android:textSize="12sp" />
         </LinearLayout>
@@ -440,6 +440,22 @@
                     android:textSize="12sp"
                     android:fontFamily="monospace"
                     android:textStyle="bold" />
+
+                <!-- 日志来源切换：云端 sign_logs.json ↔ 本地签到记录 -->
+                <TextView
+                    android:id="@+id/btnWbLogsSource"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:background="#2A3A2A"
+                    android:paddingLeft="8dp"
+                    android:paddingRight="8dp"
+                    android:paddingTop="3dp"
+                    android:paddingBottom="3dp"
+                    android:text="☁ 云端 ›"
+                    android:textColor="#6A9955"
+                    android:textSize="11sp"
+                    android:fontFamily="monospace" />
 
                 <TextView
                     android:id="@+id/tvWbLogsMode"

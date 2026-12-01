@@ -2,11 +2,21 @@ package com.jackkd.signapp.net
 
 import com.google.gson.Gson
 import com.google.gson.GsonBuilder
+import com.google.gson.JsonArray
+import com.google.gson.JsonObject
+import com.google.gson.JsonParser
 import com.jackkd.signapp.data.ScheduleTime
 import com.jackkd.signapp.data.TraeAccount
 import com.jackkd.signapp.data.UploadAccount
 import com.jackkd.signapp.data.UploadWorkBuddyAccount
 import com.jackkd.signapp.data.UploadQoderCnAccount
+import com.jackkd.signapp.data.UploadLoomyAccount
+import com.jackkd.signapp.data.LoomyScheduleTime
+import com.jackkd.signapp.data.UploadLobsteraiAccount
+import com.jackkd.signapp.data.LobsteraiScheduleTime
+import com.jackkd.signapp.data.UploadDoubaoAccount
+import com.jackkd.signapp.data.DoubaoScheduleTime
+import com.jackkd.signapp.data.UploadMcloudAccount
 
 /**
  * 负责把多账号凭证 + 签到时间同步到 GitHub 仓库。
@@ -42,6 +52,75 @@ class UploadService(
             refreshToken = CredentialCrypto.encrypt(u.refreshToken)
         ) else u
 
+    /**
+     * 把本次要上传的账号列表与云端已有列表**按 uid 合并**后再上传。
+     *
+     * 为什么必须合并：以前这里是把整份列表直接写上去，也就是「软件里有几个
+     * 账号，云端就只剩几个」。插件那边登录的账号一旦被推到云端，软件下次
+     * 登录/同步就会把它抹掉 —— 两边的账号数量因此长期对不上（云端 2 个、
+     * 软件 1 个就是这么来的）。
+     *
+     * 合并规则：同 uid 的用本地覆盖（本地是最新的凭证），云端独有的原样保留。
+     * 删除账号走 `merge = false`，那种场景要的正是「精确覆盖」。
+     *
+     * @param uidKeys 该渠道用哪个字段当 uid（snake_case，按优先级）
+     */
+    private fun mergeWithCloud(cloudPath: String, localJson: String, uidKeys: List<String>): String {
+        val localArr = try {
+            JsonParser.parseString(localJson).asJsonArray
+        } catch (e: Exception) {
+            return localJson
+        }
+        if (localArr.size() == 0) return localJson
+        val cloudRaw = try {
+            api.readRepoFile(owner, repo, cloudPath)
+        } catch (e: Exception) {
+            null
+        }
+        if (cloudRaw.isNullOrBlank()) return localJson
+        val cloudArr = try {
+            JsonParser.parseString(cloudRaw).asJsonArray
+        } catch (e: Exception) {
+            return localJson
+        }
+
+        fun uidOf(o: JsonObject): String {
+            for (k in uidKeys) {
+                val v = o.get(k) ?: continue
+                if (v.isJsonNull || !v.isJsonPrimitive) continue
+                val text = v.asString.trim()
+                if (text.isNotEmpty()) return text
+            }
+            return ""
+        }
+
+        val merged = mutableListOf<JsonObject>()
+        val indexByUid = mutableMapOf<String, Int>()
+        for (el in cloudArr) {
+            if (!el.isJsonObject) continue
+            val o = el.asJsonObject
+            val u = uidOf(o)
+            if (u.isNotEmpty() && indexByUid.containsKey(u)) continue
+            if (u.isNotEmpty()) indexByUid[u] = merged.size
+            merged.add(o)
+        }
+        for (el in localArr) {
+            if (!el.isJsonObject) continue
+            val o = el.asJsonObject
+            val u = uidOf(o)
+            val at = if (u.isNotEmpty()) indexByUid[u] else null
+            if (at != null) {
+                merged[at] = o
+            } else {
+                if (u.isNotEmpty()) indexByUid[u] = merged.size
+                merged.add(o)
+            }
+        }
+        val out = JsonArray()
+        for (o in merged) out.add(o)
+        return gson.toJson(out)
+    }
+
     companion object {
         // TRAE
         const val SCRIPT_FILE = "scripts/trae_checkin_multi.py"
@@ -57,6 +136,23 @@ class UploadService(
         const val QC_ACCOUNTS_FILE = "scripts/qodercn_accounts.json"
         const val QC_SCRIPT_FILE = "scripts/qodercn_checkin_multi.py"
         const val QC_WORKFLOW_FILE = ".github/workflows/qodercn-checkin.yml"
+
+        // Loomy
+        const val LOOMY_ACCOUNTS_FILE = "scripts/loomy_accounts.json"
+        const val LOOMY_SCRIPT_FILE = "scripts/loomy_checkin_multi.py"
+        const val LOOMY_WORKFLOW_FILE = ".github/workflows/loomy-checkin.yml"
+
+        // LobsterAI（有道）
+        const val LOBSTER_ACCOUNTS_FILE = "scripts/lobsterai_accounts.json"
+        const val LOBSTER_SCRIPT_FILE = "scripts/lobsterai_checkin_multi.py"
+        const val LOBSTER_WORKFLOW_FILE = ".github/workflows/lobsterai-checkin.yml"
+
+        // 豆包（字节）
+        const val DOUBAO_ACCOUNTS_FILE = "scripts/doubao_accounts.json"
+        const val DOUBAO_WORKFLOW_FILE = ".github/workflows/doubao-checkin.yml"
+
+        // 中国移动云盘（只做账号同步，无签到 workflow）
+        const val MCLOUD_ACCOUNTS_FILE = "scripts/mcloud_accounts.json"
 
         // 微信 ClawBot 推送：云端开关状态（只含 enabled，SPT 走 GitHub Secret，绝不写入仓库文件）
         const val WXPUSHER_CONFIG_FILE = "scripts/wxpusher_config.json"
@@ -87,10 +183,10 @@ class UploadService(
         return api.createOrUpdateFile(owner, repo, WORKFLOW_FILE, buildWorkflow(schedule), "更新自动签到时间")
     }
 
-    fun uploadAccounts(accounts: List<UploadAccount>): String? {
+    fun uploadAccounts(accounts: List<UploadAccount>, merge: Boolean = true): String? {
         return try {
             val files = mutableMapOf<String, String>()
-            files[ACCOUNTS_FILE] = gson.toJson(accounts.map { enc(it) })
+            files[ACCOUNTS_FILE] = if (merge) mergeWithCloud(ACCOUNTS_FILE, gson.toJson(accounts.map { enc(it) }), listOf("uid", "user_id")) else gson.toJson(accounts.map { enc(it) })
             // 确保签到脚本与工作流存在（缺失时自动补上，避免新仓库签到失败）
             val scriptExists = api.readRepoFile(owner, repo, SCRIPT_FILE) != null
             if (!scriptExists) files[SCRIPT_FILE] = SIGN_SCRIPT
@@ -106,10 +202,10 @@ class UploadService(
      * 上传 WorkBuddy 账号列表，并确保签到脚本存在（缺失时自动补上）。
      * @return null 表示成功；否则返回错误信息字符串。
      */
-    fun uploadWorkBuddyAccounts(accounts: List<UploadWorkBuddyAccount>): String? {
+    fun uploadWorkBuddyAccounts(accounts: List<UploadWorkBuddyAccount>, merge: Boolean = true): String? {
         return try {
             val files = mutableMapOf<String, String>()
-            files[WB_ACCOUNTS_FILE] = gson.toJson(accounts.map { encWb(it) })
+            files[WB_ACCOUNTS_FILE] = if (merge) mergeWithCloud(WB_ACCOUNTS_FILE, gson.toJson(accounts.map { encWb(it) }), listOf("user_id", "uid")) else gson.toJson(accounts.map { encWb(it) })
             // 确保脚本存在，否则自动创建（避免工作流运行时报找不到文件）
             val scriptExists = api.readRepoFile(owner, repo, WB_SCRIPT_FILE) != null
             if (!scriptExists) files[WB_SCRIPT_FILE] = WB_SIGN_SCRIPT
@@ -177,10 +273,10 @@ class UploadService(
      * 上传 Qoder 中国版账号列表，并确保签到脚本/工作流存在（缺失时自动补上）。
      * @return null 表示成功；否则返回错误信息字符串。
      */
-    fun uploadQoderCnAccounts(accounts: List<UploadQoderCnAccount>): String? {
+    fun uploadQoderCnAccounts(accounts: List<UploadQoderCnAccount>, merge: Boolean = true): String? {
         return try {
             val files = mutableMapOf<String, String>()
-            files[QC_ACCOUNTS_FILE] = gson.toJson(accounts.map { encQc(it) })
+            files[QC_ACCOUNTS_FILE] = if (merge) mergeWithCloud(QC_ACCOUNTS_FILE, gson.toJson(accounts.map { encQc(it) }), listOf("uid", "user_id")) else gson.toJson(accounts.map { encQc(it) })
             val scriptExists = api.readRepoFile(owner, repo, QC_SCRIPT_FILE) != null
             if (!scriptExists) files[QC_SCRIPT_FILE] = QC_SIGN_SCRIPT
             val wfExists = api.readRepoFile(owner, repo, QC_WORKFLOW_FILE) != null
@@ -246,6 +342,296 @@ class UploadService(
         } catch (e: Exception) {
             e.printStackTrace(); e.message ?: "触发异常"
         }
+    }
+
+    /**
+     * 上传 Loomy 账号凭证到 scripts/loomy_accounts.json。
+     *
+     * ⚠️ 必须**明文**上传（不加密）：云端 loomy_checkin_multi.py 靠明文读取，无解密逻辑。
+     * 与 QoderCn 不同，本渠道**不内嵌脚本** —— 云端 loomy_checkin_multi.py 已在仓库里，
+     * 只在 workflow 缺失时补 workflow（脚本缺失跳过，避免覆盖云端已有的正确脚本）。
+     *
+     * @return null 表示成功；否则返回错误信息字符串
+     */
+    fun uploadLoomyAccounts(accounts: List<UploadLoomyAccount>, merge: Boolean = true): String? {
+        return try {
+            val files = mutableMapOf<String, String>()
+            files[LOOMY_ACCOUNTS_FILE] = if (merge) mergeWithCloud(LOOMY_ACCOUNTS_FILE, gson.toJson(accounts), listOf("user_id", "uid")) else gson.toJson(accounts)
+            // 凭证必须明文，绝不能走加密（见类注释 encQc 的反面）
+            val wfExists = api.readRepoFile(owner, repo, LOOMY_WORKFLOW_FILE) != null
+            if (!wfExists) files[LOOMY_WORKFLOW_FILE] = buildLoomyWorkflow(LoomyScheduleTime(11, 0))
+            api.updateMultipleFiles(owner, repo, branch, files, "更新 Loomy 签到账号列表")
+        } catch (e: Exception) {
+            e.printStackTrace(); e.message ?: "上传异常"
+        }
+    }
+
+    fun uploadLoomyAll(accounts: List<UploadLoomyAccount>): String? {
+        return try {
+            val files = mutableMapOf<String, String>()
+            files[LOOMY_ACCOUNTS_FILE] = gson.toJson(accounts)
+            files[LOOMY_WORKFLOW_FILE] = buildLoomyWorkflow(LoomyScheduleTime(11, 0))
+            api.updateMultipleFiles(owner, repo, branch, files, "同步 Loomy 签到账号")
+        } catch (e: Exception) {
+            e.printStackTrace(); e.message ?: "上传异常"
+        }
+    }
+
+    /** 更新 Loomy 签到时间（脚本缺失时**不**补 —— 云端已有脚本，避免覆盖）。 */
+    fun updateLoomySchedule(schedule: ScheduleTime): Boolean {
+        return try {
+            api.createOrUpdateFile(owner, repo, LOOMY_WORKFLOW_FILE, buildLoomyWorkflow(LoomyScheduleTime(schedule.hour, schedule.minute)), "更新 Loomy 自动签到时间")
+        } catch (e: Exception) {
+            e.printStackTrace(); false
+        }
+    }
+
+    fun fetchLoomySchedule(): ScheduleTime? {
+        return try {
+            val yml = api.readRepoFile(owner, repo, LOOMY_WORKFLOW_FILE) ?: return null
+            val m = Regex("cron\\s*:\\s*['\"]?([0-9]+)\\s+([0-9]+)\\s+\\*\\s+\\*\\s+\\*").find(yml)
+            if (m == null) return null
+            val minute = m.groupValues[1].toIntOrNull() ?: return null
+            val utcHour = m.groupValues[2].toIntOrNull() ?: return null
+            val localHour = (utcHour + 8) % 24
+            if (minute !in 0..59 || localHour !in 0..23) return null
+            ScheduleTime(localHour, minute)
+        } catch (e: Exception) { null }
+    }
+
+    /** 手动触发 Loomy 签到工作流（立即签到）。@return null 表示成功；否则返回错误信息。 */
+    fun triggerLoomyNow(): String? {
+        return try {
+            api.triggerWorkflow(owner, repo, LOOMY_WORKFLOW_FILE, branch)
+        } catch (e: Exception) {
+            e.printStackTrace(); e.message ?: "触发异常"
+        }
+    }
+
+    /**
+     * 上传 LobsterAI 账号凭证到 scripts/lobsterai_accounts.json。
+     *
+     * ⚠️ 必须**明文**上传（不加密）：云端 lobsterai_checkin_multi.py 直接读明文，
+     * 没有解密逻辑。和 Loomy 一样，本渠道**不内嵌脚本** —— 云端脚本已在仓库里，
+     * 只在 workflow 缺失时补 workflow，脚本缺失跳过以免覆盖云端版本。
+     */
+    fun uploadLobsteraiAccounts(accounts: List<UploadLobsteraiAccount>, merge: Boolean = true): String? {
+        return try {
+            val files = mutableMapOf<String, String>()
+            files[LOBSTER_ACCOUNTS_FILE] = if (merge) mergeWithCloud(LOBSTER_ACCOUNTS_FILE, gson.toJson(accounts), listOf("user_id", "uid")) else gson.toJson(accounts)
+            val wfExists = api.readRepoFile(owner, repo, LOBSTER_WORKFLOW_FILE) != null
+            if (!wfExists) files[LOBSTER_WORKFLOW_FILE] = buildLobsteraiWorkflow(LobsteraiScheduleTime(11, 0))
+            api.updateMultipleFiles(owner, repo, branch, files, "更新 LobsterAI 签到账号列表")
+        } catch (e: Exception) {
+            e.printStackTrace(); e.message ?: "上传异常"
+        }
+    }
+
+    fun uploadLobsteraiAll(accounts: List<UploadLobsteraiAccount>): String? {
+        return try {
+            val files = mutableMapOf<String, String>()
+            files[LOBSTER_ACCOUNTS_FILE] = gson.toJson(accounts)
+            files[LOBSTER_WORKFLOW_FILE] = buildLobsteraiWorkflow(LobsteraiScheduleTime(11, 0))
+            api.updateMultipleFiles(owner, repo, branch, files, "同步 LobsterAI 签到账号")
+        } catch (e: Exception) {
+            e.printStackTrace(); e.message ?: "上传异常"
+        }
+    }
+
+    /** 更新 LobsterAI 签到时间（脚本缺失时**不**补 —— 云端已有脚本，避免覆盖）。 */
+    fun updateLobsteraiSchedule(schedule: ScheduleTime): Boolean {
+        return try {
+            api.createOrUpdateFile(owner, repo, LOBSTER_WORKFLOW_FILE, buildLobsteraiWorkflow(LobsteraiScheduleTime(schedule.hour, schedule.minute)), "更新 LobsterAI 自动签到时间")
+        } catch (e: Exception) {
+            e.printStackTrace(); false
+        }
+    }
+
+    fun fetchLobsteraiSchedule(): ScheduleTime? {
+        return try {
+            val yml = api.readRepoFile(owner, repo, LOBSTER_WORKFLOW_FILE) ?: return null
+            val m = Regex("cron\\s*:\\s*['\"]?([0-9]+)\\s+([0-9]+)\\s+\\*\\s+\\*\\s+\\*").find(yml)
+            if (m == null) return null
+            val minute = m.groupValues[1].toIntOrNull() ?: return null
+            val utcHour = m.groupValues[2].toIntOrNull() ?: return null
+            val localHour = (utcHour + 8) % 24
+            if (minute !in 0..59 || localHour !in 0..23) return null
+            ScheduleTime(localHour, minute)
+        } catch (e: Exception) { null }
+    }
+
+    /** 手动触发 LobsterAI 签到工作流（立即签到）。@return null 表示成功；否则返回错误信息。 */
+    fun triggerLobsteraiNow(): String? {
+        return try {
+            api.triggerWorkflow(owner, repo, LOBSTER_WORKFLOW_FILE, branch)
+        } catch (e: Exception) {
+            e.printStackTrace(); e.message ?: "触发异常"
+        }
+    }
+
+    // ===== 豆包（字节） =====
+    /** 上传豆包账号（明文 cookie，merge 按 uid）。签到脚本/SDK 已在云端，不内嵌覆盖。 */
+    fun uploadDoubaoAccounts(accounts: List<UploadDoubaoAccount>, merge: Boolean = true): String? {
+        return try {
+            val files = mutableMapOf<String, String>()
+            files[DOUBAO_ACCOUNTS_FILE] = if (merge)
+                mergeWithCloud(DOUBAO_ACCOUNTS_FILE, gson.toJson(accounts), listOf("uid", "user_id"))
+            else gson.toJson(accounts)
+            val wfExists = api.readRepoFile(owner, repo, DOUBAO_WORKFLOW_FILE) != null
+            if (!wfExists) files[DOUBAO_WORKFLOW_FILE] = buildDoubaoWorkflow(DoubaoScheduleTime(9, 0))
+            api.updateMultipleFiles(owner, repo, branch, files, "更新 豆包 签到账号列表")
+        } catch (e: Exception) {
+            e.printStackTrace(); e.message ?: "上传异常"
+        }
+    }
+
+    fun uploadDoubaoAll(accounts: List<UploadDoubaoAccount>): String? {
+        return try {
+            val files = mutableMapOf<String, String>()
+            files[DOUBAO_ACCOUNTS_FILE] = gson.toJson(accounts)
+            files[DOUBAO_WORKFLOW_FILE] = buildDoubaoWorkflow(DoubaoScheduleTime(9, 0))
+            api.updateMultipleFiles(owner, repo, branch, files, "同步 豆包 签到账号")
+        } catch (e: Exception) { e.printStackTrace(); e.message ?: "上传异常" }
+    }
+
+    fun updateDoubaoSchedule(schedule: ScheduleTime): Boolean {
+        return try {
+            api.createOrUpdateFile(owner, repo, DOUBAO_WORKFLOW_FILE,
+                buildDoubaoWorkflow(DoubaoScheduleTime(schedule.hour, schedule.minute)), "更新 豆包 自动签到时间")
+        } catch (e: Exception) { e.printStackTrace(); false }
+    }
+
+    fun fetchDoubaoSchedule(): ScheduleTime? {
+        return try {
+            val yml = api.readRepoFile(owner, repo, DOUBAO_WORKFLOW_FILE) ?: return null
+            val m = Regex("cron\\s*:\\s*['\"]?([0-9]+)\\s+([0-9]+)\\s+\\*\\s+\\*\\s+\\*").find(yml) ?: return null
+            val minute = m.groupValues[1].toIntOrNull() ?: return null
+            val utcHour = m.groupValues[2].toIntOrNull() ?: return null
+            val localHour = (utcHour + 8) % 24
+            if (minute !in 0..59 || localHour !in 0..23) null else ScheduleTime(localHour, minute)
+        } catch (e: Exception) { null }
+    }
+
+    fun triggerDoubaoNow(): String? {
+        return try { api.triggerWorkflow(owner, repo, DOUBAO_WORKFLOW_FILE, branch) }
+        catch (e: Exception) { e.printStackTrace(); e.message ?: "触发异常" }
+    }
+
+    private fun buildDoubaoWorkflow(schedule: DoubaoScheduleTime): String {
+        val cron = schedule.toUtcCron()
+        return """
+name: 豆包 自动签到
+
+on:
+  schedule:
+    - cron: '${cron}'
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+jobs:
+  checkin:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: 执行 豆包 多账号签到
+        run: cd scripts && python doubao_checkin_multi.py
+        env:
+          GITHUB_TOKEN: ${'$'}{{ secrets.GITHUB_TOKEN }}
+""".trimIndent()
+    }
+
+    // ===== 中国移动云盘（只同步账号，无签到 workflow） =====
+    /** 上传云盘账号（明文 Basic 整串，merge 按 mobile/uid）。不建签到 workflow。 */
+    fun uploadMcloudAccounts(accounts: List<UploadMcloudAccount>, merge: Boolean = true): String? {
+        return try {
+            val files = mutableMapOf<String, String>()
+            files[MCLOUD_ACCOUNTS_FILE] = if (merge)
+                mergeWithCloud(MCLOUD_ACCOUNTS_FILE, gson.toJson(accounts), listOf("mobile", "uid"))
+            else gson.toJson(accounts)
+            api.updateMultipleFiles(owner, repo, branch, files, "更新 中国移动云盘 账号列表")
+        } catch (e: Exception) {
+            e.printStackTrace(); e.message ?: "上传异常"
+        }
+    }
+
+    fun uploadMcloudAll(accounts: List<UploadMcloudAccount>): String? {
+        return try {
+            api.updateMultipleFiles(owner, repo, branch,
+                mapOf(MCLOUD_ACCOUNTS_FILE to gson.toJson(accounts)), "同步 中国移动云盘 账号")
+        } catch (e: Exception) { e.printStackTrace(); e.message ?: "上传异常" }
+    }
+
+    private fun buildLobsteraiWorkflow(schedule: LobsteraiScheduleTime): String {
+        val cron = schedule.toUtcCron()
+        return """
+name: LobsterAI 自动签到
+
+on:
+  schedule:
+    - cron: '${cron}'
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+jobs:
+  checkin:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: 执行 LobsterAI 多账号签到
+        run: cd scripts && python lobsterai_checkin_multi.py
+        env:
+          GITHUB_TOKEN: ${'$'}{{ secrets.GITHUB_TOKEN }}
+""".trimIndent()
+    }
+
+    private fun buildLoomyWorkflow(schedule: LoomyScheduleTime): String {
+        val cron = schedule.toUtcCron()
+        return """
+name: Loomy 自动签到
+
+on:
+  schedule:
+    - cron: '${cron}'
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+jobs:
+  checkin:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: 执行 Loomy 多账号签到
+        run: cd scripts && python loomy_checkin_multi.py
+        env:
+          GITHUB_TOKEN: ${'$'}{{ secrets.GITHUB_TOKEN }}
+""".trimIndent()
     }
 
     fun fetchWorkBuddySchedule(): ScheduleTime? {
@@ -1844,6 +2230,19 @@ def _balance(access_token):
     return round(total, 2)
 
 
+def _account_type(access_token):
+    # userType 只用来解释「为什么没有可领活动」，不参与领取判定：
+    # personal_standard = 体验版（免费），personal_professional_trial = 试用期，
+    # personal_professional / premium / ultimate = 个人付费订阅
+    status, obj, _ = _get(API_BASE + USAGE_PATH, _headers(access_token))
+    if status != 200 or not isinstance(obj, dict):
+        return ""
+    usage = obj.get("qoderUsage")
+    if not isinstance(usage, dict):
+        return ""
+    return str(usage.get("userType") or "")
+
+
 def _fmt_num(x):
     try:
         f = float(x)
@@ -1853,13 +2252,16 @@ def _fmt_num(x):
 
 
 def _campaign(access_token):
-    # 只关心 CLAIM_BENEFIT 类型的活动（每日积分领取）
+    # 只关心 CLAIM_BENEFIT 类型的活动（每日积分领取）。
+    # 第 4 个返回值是服务端下发的活动总数：用来区分「一条活动都没有」和
+    # 「有活动但没有签到活动」（例如只有 VIEW_DETAILS 广告活动）。
     status, obj, raw = _get(API_BASE + CAMPAIGN_PATH, _headers(access_token))
     if status != 200 or not isinstance(obj, dict):
-        return status, None, raw
+        return status, None, raw, 0
     arr = obj.get("campaigns")
     if not isinstance(arr, list):
-        return status, None, raw
+        return status, None, raw, 0
+    total = len(arr)
     for c in arr:
         if not isinstance(c, dict):
             continue
@@ -1876,8 +2278,8 @@ def _campaign(access_token):
             "campaignId": str(c.get("campaignId") or ""),
             "claimStatus": str(c.get("claimStatus") or "").upper(),
             "amount": amount,
-        }, raw
-    return status, None, raw
+        }, raw, total
+    return status, None, raw, total
 
 
 def _claim(access_token, campaign_id):
@@ -1909,14 +2311,22 @@ def sign_one(acc):
 
     before = _balance(access_token)
 
-    status, camp, raw = _campaign(access_token)
+    status, camp, raw, camp_total = _campaign(access_token)
     if status in (401, 403):
         return "failed", label + "：凭证失效（HTTP " + str(status) + "）", 0
     if status != 200:
         return "failed", label + "：读取签到活动失败（HTTP " + str(status) + "）", 0
     if camp is None:
+        # 服务端没下发签到活动 ≠ 今日已领过，两者必须分开报，否则会误导成「已签到」。
+        # 实测：体验版（personal_standard）自 2026-11-19 起被官方移出活动范围，
+        # 服务端只下发 VIEW_DETAILS 广告活动，永远领不到。
         suffix = "" if before is None else "（余额 " + _fmt_num(before) + " 积分）"
-        return "already", label + "：未找到可领活动，可能已领取" + suffix, 0
+        utype = _account_type(access_token)
+        if utype == "personal_standard":
+            return "no_campaign", label + "：体验版账号不参与每日积分活动，无可领额度" + suffix, 0
+        if camp_total == 0:
+            return "no_campaign", label + "：当前无签到活动" + suffix, 0
+        return "no_campaign", label + "：无签到活动（服务端未下发可领任务）" + suffix, 0
     if camp["claimStatus"] == "CLAIMED":
         suffix = "" if before is None else "（余额 " + _fmt_num(before) + " 积分）"
         return "already", label + "：今日已领取" + suffix, 0
@@ -2072,7 +2482,7 @@ def push_wxpusher(entries):
         "<p><b>🧩 平台：</b>Qoder 中国版</p>",
         "<h3 style='margin:8px 0 4px'>账号明细</h3>",
     ]
-    ok = already = fail = 0
+    ok = already = fail = nocamp = 0
     for e in entries:
         label = e.get("account") or "账号"
         result = e.get("result") or ""
@@ -2086,14 +2496,17 @@ def push_wxpusher(entries):
         elif result == "已签到":
             already += 1
             line = "🔁 %s：今日已领取" % label
+        elif result == "无活动":
+            nocamp += 1
+            line = "⚪ %s：无签到活动" % label
         else:
             fail += 1
             detail = (e.get("detail") or "").strip()
             line = "❌ %s：签到失败%s" % (label, ("（" + detail[:100] + "）") if detail else "")
         lines.append("<p style='margin:2px 0'>%s</p>" % line)
-    lines.append("<p style='margin-top:6px'><b>汇总：</b>成功 %d · 已签到 %d · 失败 %d</p>" % (ok, already, fail))
+    lines.append("<p style='margin-top:6px'><b>汇总：</b>成功 %d · 已签到 %d · 无活动 %d · 失败 %d</p>" % (ok, already, nocamp, fail))
     html = "<h2>📮 Qoder 中国版 签到报告</h2>" + "".join(lines)
-    summary = "Qoder 中国版 签到：成功 %d，已签到 %d，失败 %d" % (ok, already, fail)
+    summary = "Qoder 中国版 签到：成功 %d，已签到 %d，无活动 %d，失败 %d" % (ok, already, nocamp, fail)
     body = json.dumps({
         "content": html, "summary": summary[:100],
         "contentType": 2, "spt": spt,
@@ -2121,7 +2534,7 @@ def main():
         return
     print("[信息] 共处理 " + str(len(accounts)) + " 个 Qoder 中国版账号")
     original_content = json.dumps(accounts, ensure_ascii=False, sort_keys=True)
-    ok = already = fail = 0
+    ok = already = fail = nocamp = 0
     entries = []
     now = int(time.time() * 1000)
     for acc in accounts:
@@ -2134,6 +2547,10 @@ def main():
         elif status == "already":
             result = "已签到"
             already += 1
+        elif status == "no_campaign":
+            # 没有签到活动不是失败，也不是「已签到」：单独记一档，避免误报
+            result = "无活动"
+            nocamp += 1
         else:
             result = "失败"
             fail += 1
@@ -2150,13 +2567,13 @@ def main():
             print("[日志] 本地写回账号失败: " + str(e))
         push_accounts(accounts)
 
-    print("[结果] 成功 {0}，已签到 {1}，失败 {2}，共 {3}".format(ok, already, fail, len(accounts)))
+    print("[结果] 成功 {0}，已签到 {1}，无活动 {2}，失败 {3}，共 {4}".format(ok, already, nocamp, fail, len(accounts)))
     push_logs(entries)
     try:
         push_wxpusher(entries)
     except Exception as e:
         print("[推送] 异常: " + str(e))
-    sys.exit(0 if (ok + already) == len(accounts) else 1)
+    sys.exit(0 if (ok + already + nocamp) == len(accounts) else 1)
 
 
 if __name__ == "__main__":

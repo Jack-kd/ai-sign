@@ -73,12 +73,15 @@ class LoomyLoginActivity : AppCompatActivity() {
         tvStatus.text = "正在发送验证码到 $phone ..."
         findViewById<View>(R.id.btnSendSms).isEnabled = false
         lifecycleScope.launch {
-            val result = withContext(Dispatchers.IO) {
-                runCatching { LoomyApi().sendSmsCode(phone) }.getOrNull()
+            val r = withContext(Dispatchers.IO) {
+                runCatching { LoomyApi().sendSmsCode(phone) }
             }
             findViewById<View>(R.id.btnSendSms).isEnabled = true
+            val result = r.getOrNull()
             if (result == null) {
-                tvStatus.text = "发送验证码失败。\n请检查手机号与网络后重试。"
+                // 暴露真实错误（验签失败 / 网络 / 手机号），便于定位，别再笼统提示
+                val why = r.exceptionOrNull()?.message?.take(160) ?: "未知错误"
+                tvStatus.text = "发送验证码失败：$why"
                 btnCopyStatus.visibility = View.VISIBLE
                 return@launch
             }

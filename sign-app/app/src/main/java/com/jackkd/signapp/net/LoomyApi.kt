@@ -138,8 +138,12 @@ class LoomyApi {
      * authorization = `account ID:SIGN`，SIGN = base64(HMAC-SHA1(secret, stringToSign))。
      */
     private fun buildAuthHeaders(method: String, path: String, body: String): Headers {
-        val date = java.text.SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss 'GMT'", java.util.Locale.US)
-            .format(java.util.Date()).let { it } // SimpleDateFormat 输出即是英文 GMT 串
+        // 必须输出真正的 UTC 时间（对齐插件 new Date().toUTCString()）。
+        // 只写 'GMT' 字面量而不设 TimeZone，SimpleDateFormat 用的仍是设备本地时区
+        // （UTC+8），date 头会比真实 GMT 快 8 小时 → 讯飞验签失败 → 发验证码失败。
+        val gmtFmt = java.text.SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss 'GMT'", java.util.Locale.US)
+        gmtFmt.timeZone = java.util.TimeZone.getTimeZone("GMT")
+        val date = gmtFmt.format(java.util.Date())
         val nonce = UUID.randomUUID().toString()
         val md5 = contentMd5(body)
         val escapedPath = if (path.startsWith("/")) path else "/$path"

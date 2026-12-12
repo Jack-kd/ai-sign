@@ -1,6 +1,7 @@
 package com.jackkd.signapp.net
 
 import com.jackkd.signapp.data.TraeAccount
+import okhttp3.Headers
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
@@ -20,8 +21,10 @@ import java.util.concurrent.TimeUnit
  *
  * ⚠️ 所有常量均取自 traework2api（MIT）的实测值：
  *  - 聊天 host: https://trae-api-cn.mchost.guru（SOLO Agent，和签到用的 api.trae.cn 是两套）
- *  - function: solo_work_remote（新模型只挂在这下面，solo_work_lite 会 4001 param is invalid）
+ *  - function: solo_work_remote（prepareBody 无条件写这个值；solo_work_lite 对新模型 4001）
  *  - ClientID: en1oxy7wnw8j9n（与 ExchangeToken 同一套）
+ *  - X-Device-Id: 必须是从 uid 派生的 15 位十进制（TraeFingerprint.deviceIdFor），
+ *    随手编一个会被风控挡回来（9074）
  */
 /** 上游错误分类：决定换号策略 */
 internal enum class UpstreamErr {
@@ -46,10 +49,24 @@ object TraeGateway {
     private const val EP_MODELS = "/api/ide/v1/get_detail_param"
 
     const val APP_ID = "6eefa01c-1036-4c7e-9ca5-d891f63bfcd8"
+    /** TraeAuthApi.IDE_VERSION */
     const val IDE_VERSION = "0.1.43"
+    /** TraeUpstream.solo() 里硬编码的 X-Ide-Version-Code */
     private const val IDE_VERSION_CODE = "20260716"
     private const val DEVICE_BRAND = "83DG"
+    private const val DEVICE_TYPE = "windows"
     private const val OS_VERSION = "Windows 11 Pro"
+
+    // ---- remote/v1 回退通道（TraeIntlUpstream.Cfg.CN） ----
+    /** 三步会话的根路径 */
+    private const val EP_REMOTE_SESSIONS = "/api/remote/v1/chat_sessions"
+    /** CN 的 agentType：solo_agent（不是 solo_work_remote，两套命名） */
+    private const val REMOTE_AGENT_TYPE = "solo_agent"
+    private const val REMOTE_SCOPE = "marscode-cn"
+    private const val REMOTE_APP_VERSION = "20261124"
+    private const val REMOTE_USER_AGENT =
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
+            "(KHTML, like Gecko) Chrome/120.0 Safari/537.36"
     const val FUNCTION = "solo_work_remote"
 
     /** 请求没带 model 时用的默认模型（积分便宜，别默认烧贵的） */
@@ -159,6 +176,33 @@ object TraeGateway {
                 android.util.Log.w("TraeGateway", "转发异常: ${e.javaClass.simpleName}: ${e.message}")
             }
 
+            // solo 直连失败且一个字节都没吐出去 → 回退 remote/v1 的 web 版会话协议。
+            // 对齐 APK：TraeUpstream.soloChat 失败后调 TraeIntlUpstream.chatStream(..., Cfg.CN)。
+            // 已经输出过内容的不能回退，否则客户端会看到两段半截回答。
+            if (!committed && (upErr != null || threw != null)) {
+                val userText = lastUserText(prepared)
+                if (userText.isNotEmpty()) {
+                    android.util.Log.i("TraeGateway", "solo 失败(${upErr ?: threw})，回退 remote/v1")
+                    val remoteErr = try {
+                        streamOnceRemote(prepared, token, acc.credentials.uid, userText, emit)
+                    } catch (e: Exception) {
+                        android.util.Log.w("TraeGateway", "remote/v1 回退异常: ${e.message}")
+                        UpstreamErr.STREAM_ERR
+                    }
+                    if (remoteErr == null) {
+                        if (wantStream) {
+                            if (frames.isNotEmpty()) { recvChunk(frames.toString()); frames.setLength(0) }
+                            return true
+                        }
+                        val aggregated = aggregateChunks(
+                            frames.toString().split("\n\n").filter { it.trim().isNotEmpty() },
+                            prepared.optString("model", DEFAULT_MODEL)
+                        )
+                        if (aggregated != null) { recvChunk(aggregated.toString()); return true }
+                    }
+                }
+            }
+
             if (upErr == null && threw == null) {
                 // 上游成功
                 if (wantStream) {
@@ -235,6 +279,280 @@ object TraeGateway {
         }
     }
 
+    // ---------- remote/v1 回退通道 ----------
+
+    /**
+     * 从改写后的请求体里取最后一条 user 文本。
+     *
+     * remote/v1 只收「单条 query」，不是消息数组 —— 多轮上下文由上游按
+     * chat_session_id 自己维护。注意 [prepareBody] 已把 content 包成
+     * `[{type:"text",text:"..."}]`，这里两种形状都要能读。
+     */
+    private fun lastUserText(body: JSONObject): String {
+        val msgs = body.optJSONArray("messages") ?: return ""
+        for (i in msgs.length() - 1 downTo 0) {
+            val m = msgs.optJSONObject(i) ?: continue
+            if (m.optString("role", "") != "user") continue
+            when (val c = m.opt("content")) {
+                is String -> if (c.isNotBlank()) return c
+                is JSONArray -> {
+                    val sb = StringBuilder()
+                    for (j in 0 until c.length()) {
+                        val part = c.optJSONObject(j) ?: continue
+                        if (part.optString("type", "") == "text") sb.append(part.optString("text", ""))
+                    }
+                    if (sb.isNotEmpty()) return sb.toString()
+                }
+            }
+        }
+        return ""
+    }
+
+    /**
+     * 走 remote/v1 三步会话把一轮对话跑完（APK 的 TraeIntlUpstream.chatStream 路径）。
+     *
+     * 这套接口是给「浏览器里的 web 版」用的，和 solo 直连完全是两个世界：
+     * 只认 Cloud-IDE-JWT，不带 x-ide-token / x-app-id 这些桌面端标识，
+     * 而且要分三次请求：建会话 → commit 首条消息 → 拉事件流。
+     *
+     * @return null = 成功（chunk 已通过 [emit] 刷出）；否则返回错误分类
+     */
+    private fun streamOnceRemote(
+        prepared: JSONObject,
+        token: String,
+        uid: String,
+        userText: String,
+        emit: (String) -> Unit,
+    ): UpstreamErr? {
+        val model = prepared.optString("model", DEFAULT_MODEL)
+        val headers = remoteHeaders(token)
+
+        // ---- 1) 建会话 ----
+        val createBody = remoteCreateBody(userText, model, uid, "", REMOTE_AGENT_TYPE)
+        val sessionId: String
+        try {
+            val req = okhttp3.Request.Builder()
+                .url(AGENT_HOST + EP_REMOTE_SESSIONS)
+                .headers(headers)
+                .post(createBody.toString().toRequestBody("application/json".toMediaType()))
+                .build()
+            client.newCall(req).execute().use { resp ->
+                val text = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    android.util.Log.w("TraeGateway", "remote/create ${resp.code}: ${text.take(200)}")
+                    return classifyHttp(resp.code)
+                }
+                val obj = runCatching { JSONObject(text) }.getOrNull()
+                    ?: return UpstreamErr.STREAM_ERR
+                val data = obj.optJSONObject("data")
+                sessionId = (data?.optString("chat_session_id", "") ?: "")
+                    .ifBlank { obj.optString("chat_session_id", "") }
+                    .ifBlank { data?.optString("id", "") ?: "" }
+                    .ifBlank { obj.optString("id", "") }
+                if (sessionId.isBlank()) {
+                    android.util.Log.w("TraeGateway", "remote/create 未返回 chat_session_id")
+                    return UpstreamErr.STREAM_ERR
+                }
+            }
+        } catch (e: Exception) {
+            android.util.Log.w("TraeGateway", "remote/create 异常: ${e.message}")
+            return UpstreamErr.STREAM_ERR
+        }
+
+        // ---- 2) commit 首条消息 ----
+        var replyTo = ""
+        try {
+            val commitBody = JSONObject().put("title", userText.take(80))
+            val req = okhttp3.Request.Builder()
+                .url("$AGENT_HOST$EP_REMOTE_SESSIONS/$sessionId/commit")
+                .headers(headers)
+                .post(commitBody.toString().toRequestBody("application/json".toMediaType()))
+                .build()
+            client.newCall(req).execute().use { resp ->
+                val text = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    android.util.Log.w("TraeGateway", "remote/commit ${resp.code}: ${text.take(200)}")
+                    return classifyHttp(resp.code)
+                }
+                // commit 不回 message_id 也能靠 events 的默认游标拿到，不拦
+                runCatching {
+                    val obj = JSONObject(text)
+                    val data = obj.optJSONObject("data")
+                    replyTo = (data?.optString("message_id", "") ?: "")
+                        .ifBlank { obj.optString("message_id", "") }
+                        .ifBlank { data?.optString("id", "") ?: "" }
+                        .ifBlank { obj.optString("id", "") }
+                }
+            }
+        } catch (e: Exception) {
+            android.util.Log.w("TraeGateway", "remote/commit 异常: ${e.message}")
+            return UpstreamErr.STREAM_ERR
+        }
+
+        // ---- 3) 拉事件流 ----
+        val eventsUrl = buildString {
+            append(AGENT_HOST).append(EP_REMOTE_SESSIONS).append('/').append(sessionId).append("/events")
+            if (replyTo.isNotBlank()) append("?reply_to_message_id=").append(java.net.URLEncoder.encode(replyTo, "UTF-8"))
+        }
+        val req = okhttp3.Request.Builder()
+            .url(eventsUrl)
+            .headers(headers)
+            .header("Accept", "text/event-stream")
+            .get()
+            .build()
+        return try {
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    android.util.Log.w("TraeGateway", "remote/events ${resp.code}")
+                    return classifyHttp(resp.code)
+                }
+                val br = java.io.BufferedReader(
+                    java.io.InputStreamReader(resp.body!!.byteStream(), Charsets.UTF_8)
+                )
+                var sseErr: String? = null
+                streamRemoteSse(br, model, emit, { e -> if (e != null) sseErr = e })
+                if (sseErr != null) UpstreamErr.STREAM_ERR else null
+            }
+        } catch (e: Exception) {
+            android.util.Log.w("TraeGateway", "remote/events 异常: ${e.message}")
+            UpstreamErr.STREAM_ERR
+        }
+    }
+
+    /** remote/v1 请求头：伪装成浏览器里的 web 版（对齐 TraeIntlUpstream.headers）。 */
+    private fun remoteHeaders(token: String): Headers =
+        Headers.Builder()
+            .add("Authorization", "Cloud-IDE-JWT $token")
+            .add("X-Trae-Client-Type", "web")
+            .add("x-user-region", "CN")
+            .add("User-Agent", REMOTE_USER_AGENT)
+            .add("Content-Type", "application/json")
+            .build()
+
+    /**
+     * 构造 createBody（对齐 TraeIntlUpstream.createBody）。
+     *
+     * `query` 与 `common_params` 都是**字符串**而不是对象：上游会二次 JSON.parse，
+     * 直接给对象会被当成非法参数。
+     */
+    private fun remoteCreateBody(
+        userText: String,
+        model: String,
+        uid: String,
+        sessionId: String,
+        agentType: String,
+    ): JSONObject {
+        val query = JSONArray()
+            .put(JSONObject().put("type", "text").put("data", JSONObject().put("content", userText)))
+            .toString()
+        val common = JSONObject()
+            .put("language", "zh-cn")
+            .put("app_language", "zh-cn")
+            .put("quality", "stable")
+            .put("app_version", REMOTE_APP_VERSION)
+            .put("biz_user_id", uid)
+            .put("user_unique_id", uid)
+            .put("scope", REMOTE_SCOPE)
+            .put("tenant", "marscode")
+            .put("solo_chat_mode", "work")
+            .put("user_identity", "Free")
+            .put("is_freshman", "0")
+            .put("is_privacy_mode", 0)
+            .put("privacy_mode", "off")
+            .toString()
+        val initial = JSONObject()
+            .put("chat_session_id", sessionId)
+            .put("content", JSONArray())
+            .put("query", query)
+            .put("model_name", model)
+            .put("agent_id", agentType)
+            .put("agent_type", agentType)
+            .put("model_selection_strategy", "auto")
+            .put("common_params", common)
+        return JSONObject()
+            .put("mode", "work")
+            .put("environment_id", "default")
+            .put("initial_message", initial)
+            .put("env", "remote")
+            .put("auto_create_project", true)
+            .put("origin", "web")
+    }
+
+    /**
+     * remote/v1 的 SSE → OpenAI chunk。
+     *
+     * 事件体本身就是 OpenAI chunk 形状（index / delta / finish_reason），
+     * 不像 solo 那套要走 output/token_usage 的翻译，直接透传即可。
+     */
+    private fun streamRemoteSse(
+        br: java.io.BufferedReader,
+        model: String,
+        out: (String) -> Unit,
+        onResult: (String?) -> Unit,
+    ) {
+        val id = "chatcmpl-${System.currentTimeMillis()}"
+        var settled = false
+        fun settle(err: String?) {
+            if (!settled) { settled = true; onResult(err) }
+        }
+        var sawAny = false
+        try {
+            var data = StringBuilder()
+            while (true) {
+                val line = br.readLine() ?: break
+                if (line.isBlank()) {
+                    if (data.isNotEmpty()) {
+                        val payload = data.toString()
+                        data = StringBuilder()
+                        if (payload != "[DONE]") {
+                            runCatching {
+                                val obj = JSONObject(payload)
+                                val delta = obj.optJSONObject("delta") ?: obj
+                                val chunk = JSONObject()
+                                    .put("id", id)
+                                    .put("object", "chat.completion.chunk")
+                                    .put("created", System.currentTimeMillis() / 1000)
+                                    .put("model", model)
+                                    .put("choices", JSONArray().put(
+                                        JSONObject().put("index", 0).put("delta", delta)
+                                    ))
+                                obj.optString("finish_reason", "").takeIf { it.isNotEmpty() }?.let {
+                                    chunk.getJSONArray("choices").getJSONObject(0).put("finish_reason", it)
+                                }
+                                obj.optJSONObject("usage")?.let { chunk.put("usage", it) }
+                                out("data: ${chunk}\n\n")
+                                sawAny = true
+                            }
+                        }
+                    }
+                    continue
+                }
+                if (line.startsWith("data:")) {
+                    val piece = line.removePrefix("data:").let { if (it.startsWith(" ")) it.drop(1) else it }
+                    if (data.isEmpty()) data.append(piece) else data.append('\n').append(piece)
+                }
+            }
+            if (data.isNotEmpty() && data.toString() != "[DONE]") {
+                runCatching {
+                    val obj = JSONObject(data.toString())
+                    val delta = obj.optJSONObject("delta") ?: obj
+                    val chunk = JSONObject()
+                        .put("id", id)
+                        .put("object", "chat.completion.chunk")
+                        .put("created", System.currentTimeMillis() / 1000)
+                        .put("model", model)
+                        .put("choices", JSONArray().put(JSONObject().put("index", 0).put("delta", delta)))
+                    out("data: ${chunk}\n\n")
+                    sawAny = true
+                }
+            }
+            out("data: [DONE]\n\n")
+            settle(if (sawAny) null else "remote/v1 事件流没有产出任何内容")
+        } catch (e: Exception) {
+            settle("remote/v1 事件流中断: ${e.message}")
+        }
+    }
+
     private fun describeErr(e: UpstreamErr): String = when (e) {
         UpstreamErr.AUTH -> "账号凭证失效"
         UpstreamErr.RATE_LIMIT -> "账号被限流"
@@ -293,6 +611,13 @@ object TraeGateway {
         if (!MODEL_ID_RE.matches(model)) model = DEFAULT_MODEL
         raw.put("config_name", model)
         raw.put("model", model)
+
+        // APK 的 soloChat 在发请求前给 body 补 session_id（缺失时随机 UUID）：
+        // 上游用它串多轮上下文与计费归属，缺了虽然也能回话，但每次都是新会话，
+        // 多轮对话的上下文命中率明显下降。
+        if (!raw.has("session_id")) {
+            raw.put("session_id", java.util.UUID.randomUUID().toString())
+        }
 
         normalizeToolChoice(raw)
         normalizeTools(raw)
@@ -570,6 +895,7 @@ object TraeGateway {
     private fun okhttp3.Request.Builder.solo(
         token: String,
         uid: String = "",
+        machineId: String = "",
     ): okhttp3.Request.Builder {
         header("Accept", "text/event-stream")
         header("Content-Type", "application/json")
@@ -579,13 +905,17 @@ object TraeGateway {
         header("X-Ide-Token", token)
         // 缺 X-Uid 时上游接受连接却不返回任何数据（聊天请求挂死）
         if (uid.isNotBlank()) header("X-Uid", uid)
+        // X-Device-Id 是 uid 的确定性派生值，不是随机数：同一个 uid 必须始终同一台「设备」
+        val deviceId = TraeFingerprint.deviceIdFor(uid)
+        if (deviceId.isNotEmpty()) header("X-Device-Id", deviceId)
+        if (machineId.isNotBlank()) header("X-Machine-Id", machineId)
         return header("X-App-Id", APP_ID)
             .header("X-App-Version", "default")
             .header("X-Ide-Version", IDE_VERSION)
             .header("X-Ide-Version-Code", IDE_VERSION_CODE)
             .header("X-App-Version-Code", IDE_VERSION_CODE)
             .header("X-Ide-Version-Type", "stable")
-            .header("X-Device-Type", "windows")
+            .header("X-Device-Type", DEVICE_TYPE)
             .header("X-OS-Version", OS_VERSION)
             .header("X-Device-Brand", DEVICE_BRAND)
             .header("Request-Traffic-Type", "prod")

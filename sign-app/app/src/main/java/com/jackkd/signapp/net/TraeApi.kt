@@ -19,8 +19,14 @@ sealed class CreditsQuery {
 }
 
 /**
- * TRAE 账号当前积分查询：对齐签到脚本 fetch_credit_remain（pay/ide_user_ent_usage）。
- * 区分"凭证失效"与"其它失败"：token 过期时返回 AuthFailed，App 可提示重新登录。
+ * TRAE 账号当前积分查询 / 签到：对齐 TraeWork2API 0.4.53 的 TraeUpstream.ug()。
+ *
+ * ⚠️ 额度与签到**不走**聊天通道（trae-api-cn.mchost.guru），走的是独立域 api.trae.cn，
+ * 而且请求头是另一套「VSCode 伪装」：`VSCode 1.107.1 (TRAE SOLO CN)` +
+ * X-Market-User-Id / Vscode-Sessionid / X-Lscbd-* / App-Version: 0.1.45。
+ * 三个 ID 都不是随机的，是从 uid 派生的（见 TraeFingerprint）。
+ * 以前这里发的是简化头（X-User-Region + x-device-brand + Trae UA），上游虽然
+ * 多数时候也认，但和 App 真实流量对不上，容易在风控收紧时先挂。
  */
 class TraeApi {
     private val client = OkHttpClient.Builder()
@@ -47,19 +53,38 @@ class TraeApi {
         data class Failed(val note: String) : CheckinResult()
     }
 
+    /**
+     * 额度 / 签到 / 领取共用的请求头，逐条对齐 TraeUpstream.ug()。
+     *
+     * 三个派生 ID 的关系（都对不上就会被当成陌生设备）：
+     *   X-Market-User-Id  = marketUserIdFor(uid)   UUID 形态，salt "market"
+     *   X-Device-Id       = deviceIdFor(uid)       15 位十进制，salt "devid"
+     *   Vscode-Sessionid  = sessionIdFor(uid)      64 位 hex，salt "sess"
+     *
+     * @param deviceId 凭证自带的 device_id；非空时优先用它（和聊天通道保持一致）
+     */
     private fun checkinHeaders(accessToken: String, uid: String, deviceId: String): Headers {
+        val device = deviceId.ifBlank { TraeFingerprint.deviceIdFor(uid) }
         val b = Headers.Builder()
-            .add("Content-Type", "application/json")
-            .add("Accept", "application/json")
-            .add("User-Agent", "Trae/$IDE_VERSION")
             .add("Authorization", "Cloud-IDE-JWT $accessToken")
+            .add("Accept", "*/*")
+            .add("Content-Type", "application/json")
+            .add("User-Agent", "VSCode 1.107.1 (TRAE SOLO CN)")
+            .add("X-Market-Client-Id", "VSCode 1.107.1")
+            .add("X-Market-User-Id", TraeFingerprint.marketUserIdFor(uid))
+            .add("X-Device-Id", device)
+            .add("Vscode-Sessionid", TraeFingerprint.sessionIdFor(uid))
+            .add("X-Lgw-Req-Sdk-Type", "3")
+            .add("Package-Type", "stable_cn")
+            .add("X-Lscbd-Aid", "787976")
+            .add("X-Lscbd-Platform", "windows")
+            .add("App-Version", "0.1.45")
+            .add("X-Tt-Trace-Id", "00-" + java.util.UUID.randomUUID().toString().replace("-", "").take(16) + "-01")
+            .add("X-Request-Id", java.util.UUID.randomUUID().toString())
+            .add("Sec-Fetch-Dest", "empty")
+            .add("Sec-Fetch-Mode", "no-cors")
+            .add("Sec-Fetch-Site", "none")
             .add("X-User-Region", "CN")
-            .add("x-device-brand", DEVICE_BRAND)
-            .add("x-device-type", DEVICE_TYPE)
-            .add("x-os-version", OS_VERSION)
-            .add("x-app-version", IDE_VERSION)
-        if (uid.isNotBlank()) b.add("X-Uid", uid)
-        if (deviceId.isNotBlank()) b.add("x-device-id", deviceId)
         return b.build()
     }
 
@@ -177,11 +202,12 @@ class TraeApi {
     }
 
     companion object {
+        /** 额度 / 签到域（和聊天的 trae-api-cn.mchost.guru 是两套） */
         private const val CHECKIN_HOST = "https://api.trae.cn"
-        private const val IDE_VERSION = "0.1.52"
-        private const val DEVICE_BRAND = "83DG"
-        private const val DEVICE_TYPE = "windows"
-        private const val OS_VERSION = "Windows 11 Pro"
+        /** 换票域（TraeRegion.CN.oauthHost） */
+        private const val AUTH_HOST = "https://api.trae.com.cn"
+        /** 对齐 TraeAuthApi.IDE_VERSION；UA 里的版本号必须跟着它走 */
+        private const val IDE_VERSION = "0.1.43"
     }
 
     /**
@@ -192,11 +218,11 @@ class TraeApi {
         if (refreshToken.isBlank()) return null
         return try {
             val req = Request.Builder()
-                .url("https://api.trae.com.cn/cloudide/api/v3/trae/oauth/ExchangeToken")
+                .url("$AUTH_HOST/cloudide/api/v3/trae/oauth/ExchangeToken")
                 .headers(Headers.Builder()
                     .add("Content-Type", "application/json")
                     .add("Accept", "application/json")
-                    .add("User-Agent", "Trae/0.1.52")
+                    .add("User-Agent", "Trae/$IDE_VERSION")
                     .build())
                 .post("{\"ClientID\":\"en1oxy7wnw8j9n\",\"RefreshToken\":${
                     com.google.gson.JsonPrimitive(refreshToken).toString()
@@ -220,22 +246,10 @@ class TraeApi {
     fun queryCredits(accessToken: String, uid: String, deviceId: String): CreditsQuery {
         if (accessToken.isBlank()) return CreditsQuery.Failed
         return try {
-            val headers = Headers.Builder()
-                .add("Content-Type", "application/json")
-                .add("Accept", "application/json")
-                .add("User-Agent", "Trae/0.1.52")
-                .add("Authorization", "Cloud-IDE-JWT $accessToken")
-                .add("X-User-Region", "CN")
-                .add("x-device-brand", "83DG")
-                .add("x-device-type", "windows")
-                .add("x-os-version", "Windows 11 Pro")
-                .add("x-app-version", "0.1.52")
-                .apply { if (uid.isNotBlank()) add("X-Uid", uid) }
-                .apply { if (deviceId.isNotBlank()) add("x-device-id", deviceId) }
-                .build()
+            // 额度和签到同一个端点族、同一套头，别再各拼一份（以前两份已经走偏了）
             val req = Request.Builder()
-                .url("https://api.trae.cn/trae/api/v2/pay/ide_user_ent_usage")
-                .headers(headers)
+                .url("$CHECKIN_HOST/trae/api/v2/pay/ide_user_ent_usage")
+                .headers(checkinHeaders(accessToken, uid, deviceId))
                 .post("{}".toRequestBody(json))
                 .build()
             client.newCall(req).execute().use { resp ->

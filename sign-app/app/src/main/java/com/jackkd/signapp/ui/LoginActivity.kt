@@ -19,6 +19,7 @@ import com.jackkd.signapp.data.UploadAccount
 import com.jackkd.signapp.net.CredentialParser
 import com.jackkd.signapp.net.GithubApi
 import com.jackkd.signapp.net.TraeCredentialExtractor
+import com.jackkd.signapp.net.TraeFingerprint
 import com.jackkd.signapp.net.UploadService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -49,10 +50,19 @@ class LoginActivity : AppCompatActivity() {
     private var pendingMachineId: String = ""
 
     companion object {
+        /** TraeRegion.CN.clientId */
         private const val CLIENT_ID = "en1oxy7wnw8j9n"
+        /** 插件版本，独立于 IDE 版本，保持 2.3.62834 */
         private const val PLUGIN_VERSION = "2.3.62834"
-        private const val APP_VERSION = "2.3.62834"
+        /**
+         * x_app_version —— 必须是 IDE 版本 0.1.43（TraeAuthApi.IDE_VERSION）。
+         * 之前这里填的是 2.3.62834（插件版本），和 x_app_type=stable 那套对不上，
+         * 上游虽不拦，但登录链接里的版本三元组是自洽性校验点，别混用。
+         */
+        private const val APP_VERSION = "0.1.43"
+        /** 首选回调端口（App 默认 18080，这里沿用原实现的 51120 以免冲突） */
         private const val PREFERRED_PORT = 51120
+        /** TraeRegion.CN.consoleHost */
         private const val AUTH_HOST = "https://www.trae.cn"
     }
 
@@ -250,21 +260,11 @@ class LoginActivity : AppCompatActivity() {
 
     private fun generateDeviceId(): String = TraeCredentialExtractor.generateDeviceId()
 
-    private fun generateMachineId(): String {
-        // 对齐原软件 d2/x.c()：32 字节随机 → 64 位十六进制
-        val bytes = ByteArray(32)
-        java.security.SecureRandom().nextBytes(bytes)
-        val sb = StringBuilder(64)
-        for (b in bytes) sb.append(String.format("%02x", b.toInt() and 0xFF))
-        return sb.toString()
-    }
+    private fun generateMachineId(): String = TraeFingerprint.randomMachineId()
 
-    /** 对齐原软件 d2/x.b()：取 (machineId + deviceId) 的最后 16 位 */
-    private fun buildLoginTraceId(machineId: String, deviceId: String): String {
-        val concat = machineId + deviceId
-        return if (concat.length >= 16) concat.takeLast(16)
-        else "0".repeat(16 - concat.length) + concat
-    }
+    /** (machineId + deviceId) 的最后 16 位，不足左补 0 */
+    private fun buildLoginTraceId(machineId: String, deviceId: String): String =
+        TraeFingerprint.loginTraceId(machineId, deviceId)
 
     private fun pasteCredentials() {
         val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager

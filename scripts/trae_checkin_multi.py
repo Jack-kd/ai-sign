@@ -2,13 +2,16 @@
 # -*- coding: utf-8 -*-
 # TRAE 多账号每日签到。读取 trae_accounts.json，逐个账号执行签到，并把结果回写为 sign_logs.json。
 import base64
+import hashlib
 import json
 import os
+import struct
 import random
 import sys
 import time
 import urllib.error
 import urllib.request
+import uuid
 
 CHECKIN_HOST = "https://api.trae.cn"
 AUTH_HOST = "https://api.trae.com.cn"
@@ -17,7 +20,12 @@ CLIENT_SECRET = "-"
 DEVICE_BRAND = "83DG"
 DEVICE_TYPE = "windows"
 OS_VERSION = "Windows 11 Pro"
-IDE_VERSION = "0.1.52"
+# TraeAuthApi.IDE_VERSION —— 换票 UA 与登录链接共用
+IDE_VERSION = "0.1.43"
+# ug() 通道（额度/签到/领取）的 VSCode 伪装版本，和 IDE_VERSION 是两回事，别统一
+UG_MARKET_CLIENT = "VSCode 1.107.1"
+UG_APP_VERSION = "0.1.45"
+UG_USER_AGENT = "VSCode 1.107.1 (TRAE SOLO CN)"
 ACCOUNTS_FILE = "trae_accounts.json"
 LOG_FILE = "sign_logs.json"
 REMOTE_LOG_FILE = "scripts/sign_logs.json"
@@ -193,6 +201,47 @@ def _generate_device_id():
     return str(100000000000000 + random.randrange(0, 900000000000000))
 
 
+def seeded_stream(uid, salt, nbytes):
+    """
+    TraeUpstream.seededStream 的等价实现：SHA256("<salt>:<uid>" || int32BE(counter))
+    反复取字节直到够 nbytes。上游的设备指纹是**确定性**的 —— 同一个 uid 必须
+    永远得到同一套 ID，随机生成会被当成新设备。
+    """
+    prefix = ("%s:%s" % (salt, uid)).encode("utf-8")
+    out = b""
+    counter = 0
+    while len(out) < nbytes:
+        out += hashlib.sha256(prefix + struct.pack(">I", counter)).digest()
+        counter += 1
+    return out[:nbytes]
+
+
+def device_id_for(uid):
+    """X-Device-Id：salt "devid" 取 16 字节，前 15 字节逐个 %10 → 15 位十进制。"""
+    if not uid:
+        return ""
+    raw = seeded_stream(uid, "devid", 16)
+    return "".join(str(b % 10) for b in raw[:15])
+
+
+def market_user_id_for(uid):
+    """X-Market-User-Id：salt "market" 取 16 字节，改成 UUID v4 形态。"""
+    if not uid:
+        return ""
+    raw = bytearray(seeded_stream(uid, "market", 16))
+    raw[6] = (raw[6] & 0x0F) | 0x40
+    raw[8] = (raw[8] & 0x3F) | 0x80
+    h = raw.hex()
+    return "%s-%s-%s-%s-%s" % (h[0:8], h[8:12], h[12:16], h[16:20], h[20:32])
+
+
+def session_id_for(uid):
+    """Vscode-Sessionid：salt "sess" 取 32 字节 → 64 位小写 hex。"""
+    if not uid:
+        return ""
+    return seeded_stream(uid, "sess", 32).hex()
+
+
 def _is_valid_device_id(value):
     """
     device_id 是否可用。
@@ -291,18 +340,35 @@ def fetch_screen_name(access_token):
 
 
 def _checkin_headers(access_token, uid, device_id):
+    """
+    额度 / 签到 / 领取共用头，逐条对齐 TraeUpstream.ug()。
+
+    ug() 用的是 VSCode 伪装（VSCode 1.107.1 (TRAE SOLO CN) + X-Market-* +
+    X-Lscbd-* + App-Version 0.1.45），跟聊天通道那套 Trae/IDE 头完全是两个世界。
+    三个 ID 都从 uid 派生，缺失就用派生值补上。
+    """
+    device = device_id or device_id_for(uid)
     h = {
-        "Content-Type": "application/json", "Accept": "application/json",
-        "User-Agent": "Trae/" + IDE_VERSION,
         "Authorization": "Cloud-IDE-JWT " + access_token,
-        "X-User-Region": "CN", "x-device-brand": DEVICE_BRAND,
-        "x-device-type": DEVICE_TYPE, "x-os-version": OS_VERSION,
-        "x-app-version": IDE_VERSION,
+        "Accept": "*/*",
+        "Content-Type": "application/json",
+        "User-Agent": UG_USER_AGENT,
+        "X-Market-Client-Id": UG_MARKET_CLIENT,
+        "X-Market-User-Id": market_user_id_for(uid),
+        "X-Device-Id": device,
+        "Vscode-Sessionid": session_id_for(uid),
+        "X-Lgw-Req-Sdk-Type": "3",
+        "Package-Type": "stable_cn",
+        "X-Lscbd-Aid": "787976",
+        "X-Lscbd-Platform": "windows",
+        "App-Version": UG_APP_VERSION,
+        "X-Tt-Trace-Id": "00-" + uuid.uuid4().hex[:16] + "-01",
+        "X-Request-Id": str(uuid.uuid4()),
+        "Sec-Fetch-Dest": "empty",
+        "Sec-Fetch-Mode": "no-cors",
+        "Sec-Fetch-Site": "none",
+        "X-User-Region": "CN",
     }
-    if uid:
-        h["X-Uid"] = uid
-    if device_id:
-        h["x-device-id"] = device_id
     return h
 
 

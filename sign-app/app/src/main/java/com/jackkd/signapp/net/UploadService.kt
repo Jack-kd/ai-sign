@@ -753,13 +753,16 @@ jobs:
 # -*- coding: utf-8 -*-
 # TRAE 多账号每日签到。读取 trae_accounts.json，逐个账号执行签到，并把结果回写为 sign_logs.json。
 import base64
+import hashlib
 import json
 import os
 import random
+import struct
 import sys
 import time
 import urllib.error
 import urllib.request
+import uuid
 
 CHECKIN_HOST = "https://api.trae.cn"
 AUTH_HOST = "https://api.trae.com.cn"
@@ -768,7 +771,10 @@ CLIENT_SECRET = "-"
 DEVICE_BRAND = "83DG"
 DEVICE_TYPE = "windows"
 OS_VERSION = "Windows 11 Pro"
-IDE_VERSION = "0.1.52"
+IDE_VERSION = "0.1.43"
+UG_MARKET_CLIENT = "VSCode 1.107.1"
+UG_APP_VERSION = "0.1.45"
+UG_USER_AGENT = "VSCode 1.107.1 (TRAE SOLO CN)"
 ACCOUNTS_FILE = "trae_accounts.json"
 LOG_FILE = "sign_logs.json"
 REMOTE_LOG_FILE = "scripts/sign_logs.json"
@@ -1020,20 +1026,61 @@ def fetch_screen_name(access_token):
         return ""
 
 
+def seeded_stream(uid, salt, nbytes):
+    prefix = ("%s:%s" % (salt, uid)).encode("utf-8")
+    out = b""
+    counter = 0
+    while len(out) < nbytes:
+        out += hashlib.sha256(prefix + struct.pack(">I", counter)).digest()
+        counter += 1
+    return out[:nbytes]
+
+
+def device_id_for(uid):
+    if not uid:
+        return ""
+    return "".join(str(b % 10) for b in seeded_stream(uid, "devid", 16)[:15])
+
+
+def market_user_id_for(uid):
+    if not uid:
+        return ""
+    raw = bytearray(seeded_stream(uid, "market", 16))
+    raw[6] = (raw[6] & 0x0F) | 0x40
+    raw[8] = (raw[8] & 0x3F) | 0x80
+    h = raw.hex()
+    return "%s-%s-%s-%s-%s" % (h[0:8], h[8:12], h[12:16], h[16:20], h[20:32])
+
+
+def session_id_for(uid):
+    if not uid:
+        return ""
+    return seeded_stream(uid, "sess", 32).hex()
+
+
 def _checkin_headers(access_token, uid, device_id):
-    h = {
-        "Content-Type": "application/json", "Accept": "application/json",
-        "User-Agent": "Trae/" + IDE_VERSION,
+    # 逐条对齐 TraeUpstream.ug()：VSCode 伪装 + 三个由 uid 派生的 ID
+    return {
         "Authorization": "Cloud-IDE-JWT " + access_token,
-        "X-User-Region": "CN", "x-device-brand": DEVICE_BRAND,
-        "x-device-type": DEVICE_TYPE, "x-os-version": OS_VERSION,
-        "x-app-version": IDE_VERSION,
+        "Accept": "*/*",
+        "Content-Type": "application/json",
+        "User-Agent": UG_USER_AGENT,
+        "X-Market-Client-Id": UG_MARKET_CLIENT,
+        "X-Market-User-Id": market_user_id_for(uid),
+        "X-Device-Id": device_id or device_id_for(uid),
+        "Vscode-Sessionid": session_id_for(uid),
+        "X-Lgw-Req-Sdk-Type": "3",
+        "Package-Type": "stable_cn",
+        "X-Lscbd-Aid": "787976",
+        "X-Lscbd-Platform": "windows",
+        "App-Version": UG_APP_VERSION,
+        "X-Tt-Trace-Id": "00-" + uuid.uuid4().hex[:16] + "-01",
+        "X-Request-Id": str(uuid.uuid4()),
+        "Sec-Fetch-Dest": "empty",
+        "Sec-Fetch-Mode": "no-cors",
+        "Sec-Fetch-Site": "none",
+        "X-User-Region": "CN",
     }
-    if uid:
-        h["X-Uid"] = uid
-    if device_id:
-        h["x-device-id"] = device_id
-    return h
 
 
 def checkin_status(access_token, uid, device_id):

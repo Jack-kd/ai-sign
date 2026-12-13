@@ -34,6 +34,10 @@ class WorkBuddyLoginActivity : AppCompatActivity() {
     private lateinit var config: GithubConfig
     private lateinit var tvStatus: TextView
     private lateinit var btnCopyStatus: TextView
+    // true = WorkBuddy 国际版（www.workbuddy.ai），由 Intent extra "intl" 传入。
+    private val intl: Boolean by lazy { intent.getBooleanExtra("intl", false) }
+    private val channelName: String get() = if (intl) "WorkBuddy 国际版" else "WorkBuddy 国内版"
+    private val api: WorkBuddyApi by lazy { WorkBuddyApi(intl) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         config = GithubConfig(this)
@@ -43,6 +47,7 @@ class WorkBuddyLoginActivity : AppCompatActivity() {
 
         accountStore = WorkBuddyAccountStore(this)
         tvStatus = findViewById(R.id.tvStatus)
+        title = channelName
 
         findViewById<TextView>(R.id.btnOpenBrowser).setOnClickListener { startWorkBuddyLogin() }
         findViewById<TextView>(R.id.btnPasteCred).setOnClickListener { pasteCredentials() }
@@ -63,10 +68,11 @@ class WorkBuddyLoginActivity : AppCompatActivity() {
     }
 
     private fun startWorkBuddyLogin() {
-        tvStatus.text = "正在请求授权链接（连接 copilot.tencent.com，最多等 8 秒）..."
+        val host = if (intl) "www.workbuddy.ai" else "copilot.tencent.com"
+        tvStatus.text = "正在请求授权链接（连接 $host，最多等 8 秒）..."
         lifecycleScope.launch {
             val stateAuth = try {
-                withContext(Dispatchers.IO) { WorkBuddyApi().requestAuthState() }
+                withContext(Dispatchers.IO) { api.requestAuthState() }
             } catch (e: Exception) {
                 tvStatus.text = "获取授权链接失败：${e.message}\n\n可点击下方「粘贴凭证」手动添加。"
                 Toast.makeText(this@WorkBuddyLoginActivity, "获取授权链接失败，请检查网络", Toast.LENGTH_LONG).show()
@@ -75,7 +81,7 @@ class WorkBuddyLoginActivity : AppCompatActivity() {
             val state = stateAuth.first
             val authUrl = stateAuth.second
 
-            tvStatus.text = "已打开浏览器，请登录 WorkBuddy_国内版/CodeBuddy 并授权。\n登录完成后会自动识别账号并保存。"
+            tvStatus.text = "已打开浏览器，请登录 $channelName 并授权。\n登录完成后会自动识别账号并保存。"
             try {
                 startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(authUrl)))
             } catch (e: Exception) {
@@ -87,7 +93,6 @@ class WorkBuddyLoginActivity : AppCompatActivity() {
     }
 
     private fun pollForToken(state: String) {
-        val api = WorkBuddyApi()
         lifecycleScope.launch {
             var elapsed = 0L
             while (elapsed < WorkBuddyApi.POLL_TIMEOUT_MS) {
@@ -120,7 +125,9 @@ class WorkBuddyLoginActivity : AppCompatActivity() {
         val accessToken = getStr("accessToken")
         val refreshToken = getStr("refreshToken")
         var uid = getStr("uid")
-        val domain = getStr("domain")
+        // 国际版响应里 domain 可能为空，必须兜底成 www.workbuddy.ai —— 云端
+        // workbuddy_accounts.json 靠 domain 区分国内/国际，写错会串台。
+        val domain = getStr("domain").ifBlank { if (intl) WorkBuddyApi.DOMAIN_INTL else WorkBuddyApi.DOMAIN_CN }
         val enterpriseId = getStr("enterpriseId")
         var nickname = getStr("nickname")
         if (nickname.isBlank()) nickname = getStr("nickName")
@@ -206,7 +213,7 @@ class WorkBuddyLoginActivity : AppCompatActivity() {
         val clip = cm.primaryClip
         val text = if (clip != null && clip.itemCount > 0) clip.getItemAt(0).text?.toString() ?: "" else ""
         if (text.isBlank()) {
-            Toast.makeText(this, "剪贴板为空，请先复制 WorkBuddy_国内版 凭证", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "剪贴板为空，请先复制 $channelName 凭证", Toast.LENGTH_SHORT).show()
             return
         }
         // 先识别两种格式：JSON（{...}）或 多行 key:value（详情页复制导出）；识别不出再走原 JSON 逻辑
@@ -238,7 +245,7 @@ class WorkBuddyLoginActivity : AppCompatActivity() {
                 accessToken = accessToken,
                 refreshToken = str("refresh_token", "refreshToken"),
                 expiresAt = expiresAt,
-                domain = str("domain"),
+                domain = str("domain").ifBlank { if (intl) WorkBuddyApi.DOMAIN_INTL else WorkBuddyApi.DOMAIN_CN },
                 uid = uid,
                 enterpriseId = str("enterprise_id", "enterpriseId"),
                 nickname = nickname
@@ -270,7 +277,7 @@ class WorkBuddyLoginActivity : AppCompatActivity() {
             )
             val saved = accountStore.addOrUpdate(acc)
             val isNew = existing == null
-            tvStatus.text = if (isNew) "已添加 ${saved.label}，WorkBuddy_国内版 授权成功！\n正在上传到云端..."
+            tvStatus.text = if (isNew) "已添加 ${saved.label}，${channelName} 授权成功！\n正在上传到云端..."
             else "已更新 ${saved.label} 的凭证（重复登录去重）。\n正在上传到云端..."
 
             if (config.verified && config.token.isNotBlank()) uploadToCloud()
@@ -301,8 +308,8 @@ class WorkBuddyLoginActivity : AppCompatActivity() {
                 }.getOrNull()
             }
             if (error == null) {
-                tvStatus.text = tvStatus.text.toString() + "\n✓ 已自动同步 ${accounts.size} 个 WorkBuddy_国内版 账号到云端"
-                Toast.makeText(this@WorkBuddyLoginActivity, "已自动同步 WorkBuddy_国内版 账号到 GitHub", Toast.LENGTH_SHORT).show()
+                tvStatus.text = tvStatus.text.toString() + "\n✓ 已自动同步 ${accounts.size} 个 WorkBuddy 账号到云端"
+                Toast.makeText(this@WorkBuddyLoginActivity, "已自动同步 ${channelName} 账号到 GitHub", Toast.LENGTH_SHORT).show()
             } else {
                 tvStatus.text = tvStatus.text.toString() + "\n✗ 云端同步失败：$error"
                 btnCopyStatus.visibility = View.VISIBLE

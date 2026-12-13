@@ -490,6 +490,9 @@ class MainActivity : AppCompatActivity() {
         findViewById<TextView>(R.id.btnLoginWorkBuddy).setOnClickListener {
             startActivity(Intent(this, WorkBuddyLoginActivity::class.java))
         }
+        findViewById<TextView>(R.id.btnLoginWorkBuddyIntl).setOnClickListener {
+            startActivity(Intent(this, WorkBuddyLoginActivity::class.java).apply { putExtra("intl", true) })
+        }
         findViewById<TextView>(R.id.btnLoginQoderCn).setOnClickListener {
             startActivity(Intent(this, QoderCnLoginActivity::class.java))
         }

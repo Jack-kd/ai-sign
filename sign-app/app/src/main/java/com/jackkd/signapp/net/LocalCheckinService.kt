@@ -138,6 +138,10 @@ object LocalCheckinService {
             if (!cred.isComplete()) {
                 return@map fail("buddy", name, cred.uid, "凭证不完整，请重新登录")
             }
+            // WorkBuddy 国际版没有签到接口，跳过，不误报失败。
+            if (cred.domain.contains("workbuddy.ai")) {
+                return@map already("buddy", name, cred.uid, "国际版无签到接口，已跳过")
+            }
             val (code, obj) = api.dailyCheckin(cred.domain, cred.accessToken, cred.uid, cred.enterpriseId)
             when {
                 code in 401..403 -> fail("buddy", name, cred.uid, "凭证已失效(HTTP $code)，请重新登录")

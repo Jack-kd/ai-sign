@@ -11,8 +11,12 @@ import java.util.concurrent.TimeUnit
 
 /**
  * WorkBuddy/CodeBuddy 设备授权登录 + 签到 API 客户端。
+ *
+ * @param intl true = WorkBuddy 国际版（www.workbuddy.ai），false = 国内版/CodeBuddy（copilot.tencent.com）。
+ *             两套授权端点和请求头不同，登录那一刻就得定下来；凭证里的 domain 也随之写入，
+ *             云端 workbuddy_accounts.json 靠 domain 区分国内/国际（插件端同理）。
  */
-class WorkBuddyApi {
+class WorkBuddyApi(private val intl: Boolean = false) {
     private val client = OkHttpClient.Builder()
         .connectTimeout(8, TimeUnit.SECONDS)
         .readTimeout(8, TimeUnit.SECONDS)
@@ -23,17 +27,33 @@ class WorkBuddyApi {
 
     companion object {
         const val AUTH_HOST = "https://copilot.tencent.com"
+        const val AUTH_HOST_INTL = "https://www.workbuddy.ai"
+        const val DOMAIN_INTL = "www.workbuddy.ai"
+        const val DOMAIN_CN = "www.codebuddy.cn"
         const val POLL_INTERVAL_MS = 2500L
         const val POLL_TIMEOUT_MS = 300_000L
     }
 
+    /** 当前授权端点：国际版打 workbuddy.ai，国内版打 copilot.tencent.com。 */
+    private val authHost: String get() = if (intl) AUTH_HOST_INTL else AUTH_HOST
+
     private fun baseHeaders(): Headers {
-        return Headers.Builder()
+        val b = Headers.Builder()
             .add("Content-Type", "application/json")
             .add("Accept", "application/json")
             .add("Accept-Encoding", "identity")
-            .add("User-Agent", "CLI/2.63.2 CodeBuddy/2.63.2")
-            .build()
+        if (intl) {
+            // 国际版授权端点要一整套 IDE 客户端头（与插件 PRESETS.workbuddy.oauth 一致）。
+            b.add("User-Agent", "WorkBuddy/5.5.2 WorkBuddy AI/5.5.2 CLI/5.5.2")
+            b.add("x-domain", DOMAIN_INTL)
+            b.add("x-no-authorization", "true")
+            b.add("x-no-user-id", "true")
+            b.add("x-no-enterprise-id", "true")
+            b.add("x-no-department-info", "true")
+        } else {
+            b.add("User-Agent", "CLI/2.63.2 CodeBuddy/2.63.2")
+        }
+        return b.build()
     }
 
     /** 递归查找任意 key 的字符串值（兼容 data 嵌套不同层级） */
@@ -67,8 +87,9 @@ class WorkBuddyApi {
      */
     fun requestAuthState(): Pair<String, String> {
         val body = "{}".toRequestBody(json)
+        val platform = if (intl) "workbuddy-ai" else "CLI"
         val req = Request.Builder()
-            .url("$AUTH_HOST/v2/plugin/auth/state?platform=CLI")
+            .url("$authHost/v2/plugin/auth/state?platform=$platform")
             .headers(baseHeaders())
             .post(body)
             .build()
@@ -94,7 +115,7 @@ class WorkBuddyApi {
      * @return null 表示授权未完成（继续轮询）；否则返回完整凭证 JSON
      */
     fun pollToken(state: String): JsonObject? {
-        val url = "$AUTH_HOST/v2/plugin/auth/token?state=" + java.net.URLEncoder.encode(state, "UTF-8")
+        val url = "$authHost/v2/plugin/auth/token?state=" + java.net.URLEncoder.encode(state, "UTF-8")
         // GET 请求，无 body（对齐源码 a2/b.x()：y(str, null, map, "GET")）
         val req = Request.Builder()
             .url(url)
@@ -126,7 +147,7 @@ class WorkBuddyApi {
             .apply { if (enterpriseId.isNotBlank()) add("X-Enterprise-Id", enterpriseId) }
             .build()
         val req = Request.Builder()
-            .url("$AUTH_HOST/v2/plugin/auth/token/refresh")
+            .url("$authHost/v2/plugin/auth/token/refresh")
             .headers(headers)
             .post("{}".toRequestBody(json))
             .build()

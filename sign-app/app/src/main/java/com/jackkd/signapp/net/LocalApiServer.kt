@@ -12,6 +12,8 @@ import com.jackkd.signapp.data.QoderCnAccount
 import com.jackkd.signapp.data.QoderCnAccountStore
 import com.jackkd.signapp.data.WorkBuddyAccount
 import com.jackkd.signapp.data.WorkBuddyAccountStore
+import com.jackkd.signapp.data.WorkBuddyIntlAccount
+import com.jackkd.signapp.data.WorkBuddyIntlAccountStore
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedOutputStream
@@ -55,6 +57,8 @@ class LocalApiServer(
     private val mcloudStore: com.jackkd.signapp.data.McloudAccountStore? = null,
     /** Qoder 中国版签名用的 WASM 字节（null = 本端口不是 qodercn，或资源读取失败） */
     private val qoderCnWasm: ByteArray? = null,
+    /** WorkBuddy 国际版账号存储（8794 端口用；独立渠道） */
+    private val workBuddyIntlStore: com.jackkd.signapp.data.WorkBuddyIntlAccountStore? = null,
 ) {
     private val tag = "LocalApiServer"
 
@@ -71,6 +75,7 @@ class LocalApiServer(
         8791 -> "lobsterai"
         8792 -> "doubao"
         8793 -> "mcloud"
+        8794 -> "buddyintl"
         else -> "trae"
     }
     private val portMax: Int = basePort + 9
@@ -364,6 +369,7 @@ class LocalApiServer(
         recorder?.channel = cfg.prefix   // 前缀路由（8787 端口发 loomy/xxx）时按实际渠道记账
         val loomy = loomyStore?.load().orEmpty()
         val buddy = workBuddyStore?.load().orEmpty()
+        val buddyIntl = workBuddyIntlStore?.load().orEmpty()
         when (cfg.prefix) {
             "loomy" -> {
                 if (loomy.isEmpty()) {
@@ -402,6 +408,29 @@ class LocalApiServer(
                     completeOf = { (it as WorkBuddyAccount).credentials.isComplete() },
                     preferUid = store.preferUid,
                     accountOrder = store.accountOrder("buddy"),
+                    wantStream = wantStream,
+                    recvChunk = recorder?.wrap { frame ->
+                        if (wantStream) w.sseFrame(frame) else w.json(200, frame)
+                    } ?: { frame -> if (wantStream) w.sseFrame(frame) else w.json(200, frame) },
+                    onAttempt = { recorder?.lastAccount = it }
+                )
+                finishChannel(w, wantStream, ok)
+                recorder?.finish(ok)
+            }
+            "buddyintl" -> {
+                if (buddyIntl.isEmpty()) {
+                    failChannel(w, "没有可用的 WorkBuddy 国际版账号，请先在应用里登录", wantStream)
+                    recorder?.finish(false, "没有可用的 WorkBuddy 国际版账号")
+                    return
+                }
+                val ok = OpenAiChannelGateway.chatStream(
+                    cfg = cfg, body = body, accounts = buddyIntl,
+                    tokenOf = { (it as WorkBuddyIntlAccount).credentials.accessToken },
+                    uidOf = { (it as WorkBuddyIntlAccount).credentials.uid },
+                    labelOf = { (it as WorkBuddyIntlAccount).label },
+                    completeOf = { (it as WorkBuddyIntlAccount).credentials.isComplete() },
+                    preferUid = store.preferUid,
+                    accountOrder = store.accountOrder("buddyintl"),
                     wantStream = wantStream,
                     recvChunk = recorder?.wrap { frame ->
                         if (wantStream) w.sseFrame(frame) else w.json(200, frame)
@@ -653,6 +682,7 @@ class LocalApiServer(
         return modelsDynamic ?: when (defaultChannelKey) {
             GatewayStore.CH_LOOMY -> ChannelConfigs.LOOMY.toModelsArray()
             GatewayStore.CH_BUDDY -> ChannelConfigs.BUDDY.toModelsArray()
+            GatewayStore.CH_BUDDY_INTL -> ChannelConfigs.BUDDY_INTL.toModelsArray()
             // Qoder 中国版没有公开的模型清单接口（模型 key 是私有命名，固定 11 个），
             // 直接用静态表 —— 也是唯一能保证「8790 上只出现本渠道模型」的做法
             GatewayStore.CH_QODERCN -> fetchQoderCnModelsFromAccount()
@@ -709,6 +739,7 @@ class LocalApiServer(
             val arr = when (defaultChannelKey) {
                 GatewayStore.CH_LOOMY -> fetchLoomyModelsFromAccount()
                 GatewayStore.CH_BUDDY -> fetchBuddyModelsFromAccount()
+                GatewayStore.CH_BUDDY_INTL -> fetchBuddyIntlModelsFromAccount()
                 GatewayStore.CH_QODERCN -> fetchQoderCnModelsFromAccount()
                 GatewayStore.CH_LOBSTERAI -> fetchLobsteraiModelsFromAccount()
                 GatewayStore.CH_DOUBAO -> ChannelConfigs.DOUBAO.toModelsArray()
@@ -740,6 +771,7 @@ class LocalApiServer(
                 val arr = when (defaultChannelKey) {
                     GatewayStore.CH_LOOMY -> fetchLoomyModelsFromAccount()
                     GatewayStore.CH_BUDDY -> fetchBuddyModelsFromAccount()
+                    GatewayStore.CH_BUDDY_INTL -> fetchBuddyIntlModelsFromAccount()
                     // Qoder 中国版已找到 WASM 签名模型目录端点，动态拉取（跨天刷新）
                     GatewayStore.CH_QODERCN -> fetchQoderCnModelsFromAccount()
                     GatewayStore.CH_LOBSTERAI -> fetchLobsteraiModelsFromAccount()
@@ -795,6 +827,21 @@ class LocalApiServer(
             val arr = OpenAiChannelGateway.fetchBuddyModels(acc.credentials.accessToken, acc.credentials.uid)
             if (arr.length() > 0) return mergeWithStaticModels(arr, ChannelConfigs.BUDDY.toModelsArray())
             Log.w(tag, "[buddy] 账号 ${acc.label} 未拉到模型，换下一个")
+        }
+        return JSONArray()
+    }
+
+    /** WorkBuddy 国际版上游模型表（/v3/config，国际站头），失败回退静态表 */
+    private fun fetchBuddyIntlModelsFromAccount(): JSONArray {
+        val store2 = workBuddyIntlStore ?: return JSONArray()
+        val accs = store2.load().filter { it.credentials.isComplete() }
+        if (accs.isEmpty()) return JSONArray()
+        for (acc in accs) {
+            val arr = OpenAiChannelGateway.fetchBuddyModels(
+                acc.credentials.accessToken, acc.credentials.uid, ChannelConfigs.BUDDY_INTL
+            )
+            if (arr.length() > 0) return mergeWithStaticModels(arr, ChannelConfigs.BUDDY_INTL.toModelsArray())
+            Log.w(tag, "[buddyintl] 账号 ${acc.label} 未拉到模型，换下一个")
         }
         return JSONArray()
     }

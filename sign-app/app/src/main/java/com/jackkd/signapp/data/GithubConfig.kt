@@ -140,6 +140,11 @@ class GithubConfig(context: Context) {
     val wbCredentialsPath: String = "scripts/workbuddy_accounts.json"
     val wbWorkflowPath: String = ".github/workflows/workbuddy-checkin.yml"
 
+    // ===== WorkBuddy 国际版云端文件路径（独立文件，仅凭证同步，无签到脚本/workflow） =====
+    // 独立的原因：国内版签到脚本 refresh_token() 硬编码打 copilot.tencent.com，
+    // 国际版账号若混在 workbuddy_accounts.json 里会被脚本用 CN 端点刷新、污染凭证。
+    val wbIntlCredentialsPath: String = "scripts/workbuddy-intl-accounts.json"
+
     // ===== Qoder 中国版 云端文件路径 =====
     val qcCredentialsPath: String = "scripts/qodercn_accounts.json"
     val qcWorkflowPath: String = ".github/workflows/qodercn-checkin.yml"

@@ -382,18 +382,26 @@ object OpenAiChannelGateway {
      *  - 解析：data.agents[] 里 name=="cli" 的 models[] 决定顺序；
      *    data.models[] 明细（disabled / maxInputTokens / maxOutputTokens<=0 的跳过）
      */
-    fun fetchBuddyModels(token: String, uid: String): JSONArray {
+    fun fetchBuddyModels(
+        token: String,
+        uid: String,
+        cfg: OpenAiChannelConfig = ChannelConfigs.BUDDY,
+    ): JSONArray {
         val out = JSONArray()
         try {
+            val origin = cfg.extraHeaders["origin"] ?: "https://www.codebuddy.cn"
+            val referer = cfg.extraHeaders["referer"] ?: "$origin/"
+            val product = cfg.extraHeaders["x-product"] ?: "SaaS"
+            val ua = cfg.extraHeaders["user-agent"] ?: "WorkBuddy/5.6.2 WorkBuddy/5.6.2 CLI/2.63.2"
             val reqBuilder = okhttp3.Request.Builder()
-                .url("${ChannelConfigs.BUDDY.baseUrl}/v3/config")
+                .url("${cfg.baseUrl}/v3/config")
                 .header("Authorization", "Bearer $token")
                 .header("Accept", "application/json")
-                .header("Origin", "https://www.codebuddy.cn")
-                .header("Referer", "https://www.codebuddy.cn/")
+                .header("Origin", origin)
+                .header("Referer", referer)
                 .header("X-Requested-With", "XMLHttpRequest")
-                .header("X-Product", "SaaS")
-                .header("User-Agent", "WorkBuddy/5.6.2 WorkBuddy/5.6.2 CLI/2.63.2")
+                .header("X-Product", product)
+                .header("User-Agent", ua)
             if (uid.isNotBlank()) reqBuilder.header("X-User-Id", uid)
             val req = reqBuilder.build()
             client.newCall(req).execute().use { resp ->
@@ -437,7 +445,7 @@ object OpenAiChannelGateway {
                     out.put(JSONObject()
                         .put("id", id)
                         .put("object", "model")
-                        .put("owned_by", "workbuddy")
+                        .put("owned_by", cfg.ownedBy)
                         .put("created", 0)
                         .put("name", meta.name)
                         .put("context_window", meta.ctx)

@@ -640,6 +640,102 @@
                 </FrameLayout>
 
                 <!-- ─── Qoder 中国版 卡片 ─── -->
+                <!-- ─── WorkBuddy 国际版卡片 ─── -->
+                <FrameLayout
+                    android:id="@+id/cardWorkBuddyIntl"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="12dp"
+                    android:background="@drawable/bg_channel_card"
+                    android:elevation="3dp">
+
+                    <LinearLayout
+                        android:id="@+id/rowInfoWbi"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical"
+                        android:padding="16dp">
+
+                        <TextView
+                            android:id="@+id/iconWorkBuddyIntl"
+                            android:layout_width="44dp"
+                            android:layout_height="44dp"
+                            android:background="@drawable/bg_channel_icon"
+                            android:gravity="center"
+                            android:text="W"
+                            android:textColor="@color/white"
+                            android:textSize="18sp"
+                            android:textStyle="bold" />
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:orientation="vertical"
+                            android:layout_marginStart="14dp">
+
+                            <TextView
+                                android:id="@+id/nameWorkBuddyIntl"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="WorkBuddy 国际版"
+                                android:textColor="@color/text_primary"
+                                android:textSize="17sp"
+                                android:textStyle="bold" />
+
+                            <LinearLayout
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="3dp"
+                                android:orientation="horizontal"
+                                android:gravity="center_vertical">
+
+                                <TextView
+                                    android:id="@+id/subWorkBuddyIntl"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:text="0 个账号 · 总积分 --"
+                                    android:textColor="@color/gray"
+                                    android:textSize="13sp" />
+
+                                <TextView
+                                    android:id="@+id/badgeWorkBuddyIntl"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginStart="8dp"
+                                    android:background="@drawable/bg_btn_delete"
+                                    android:paddingLeft="6dp"
+                                    android:paddingRight="6dp"
+                                    android:paddingTop="1dp"
+                                    android:paddingBottom="1dp"
+                                    android:text="0 失效"
+                                    android:textColor="@color/white"
+                                    android:textSize="10sp"
+                                    android:visibility="gone" />
+                            </LinearLayout>
+                        </LinearLayout>
+
+                    </LinearLayout>
+
+                    <!-- 右上角 ＋ 添加快捷按钮 -->
+                    <TextView
+                        android:id="@+id/addWorkBuddyIntl"
+                        android:layout_width="30dp"
+                        android:layout_height="30dp"
+                        android:layout_gravity="top|end"
+                        android:layout_marginTop="8dp"
+                        android:layout_marginEnd="8dp"
+                        android:background="@drawable/bg_add_fab"
+                        android:gravity="center"
+                        android:text="＋"
+                        android:textColor="@color/white"
+                        android:textSize="17sp"
+                        android:textStyle="bold"
+                        android:elevation="2dp" />
+                </FrameLayout>
+
+                <!-- ─── Qoder 中国版 卡片 ─── -->
                 <FrameLayout
                     android:id="@+id/cardQoderCn"
                     android:layout_width="match_parent"

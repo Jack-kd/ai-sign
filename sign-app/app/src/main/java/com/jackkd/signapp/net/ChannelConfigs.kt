@@ -117,6 +117,57 @@ object ChannelConfigs {
         ),
     )
 
+    // ---------- WorkBuddy 国际版（www.workbuddy.ai） ----------
+    /**
+     * 与国内版 BUDDY 完全独立：独立端口 8794、国际站 baseUrl + 国际版 IDE 头
+     * （照抄 dsh-account-models PRESETS.workbuddy.chatHeaders，2026-11-18 真机实测）。
+     * 国际版无签到接口，只做账号同步 + 模型网关。
+     */
+    val BUDDY_INTL: OpenAiChannelConfig = OpenAiChannelConfig(
+        prefix = "buddyintl",
+        ownedBy = "workbuddy-intl",
+        baseUrl = "https://www.workbuddy.ai",
+        chatPath = "/v2/chat/completions",
+        extraHeaders = mapOf(
+            "origin" to "https://www.workbuddy.ai",
+            "referer" to "https://www.workbuddy.ai/",
+            "x-domain" to "www.workbuddy.ai",
+            "x-product-code" to "workbuddy",
+            "x-agent-purpose" to "conversation",
+            "x-ide-name" to "WorkBuddy",
+            "x-ide-type" to "WorkBuddy",
+            "x-ide-version" to "5.5.2",
+            "x-product" to "WorkBuddy",
+            "user-agent" to "WorkBuddy/5.5.2 WorkBuddy/5.5.2 CLI/5.5.2",
+        ),
+        models = listOf(
+            "default-model" to "default-model",
+            "max-model" to "max-model",
+            "hy4std" to "hy4std",
+            "hy4flash" to "hy4flash",
+            "hy4flash-free" to "hy4flash-free",
+            "deepseek-v4.1-flash-sg" to "deepseek-v4.1-flash-sg",
+            "gpt-6-astra" to "gpt-6-astra",
+            "gpt-6.1-sol" to "gpt-6.1-sol",
+            "gpt-6-sol" to "gpt-6-sol",
+            "gpt-6-luna" to "gpt-6-luna",
+            "gpt-5.6-sol" to "gpt-5.6-sol",
+            "gpt-5.6-terra" to "gpt-5.6-terra",
+            "gpt-5.6-luna" to "gpt-5.6-luna",
+            "grok-4.7" to "grok-4.7",
+            "gemini-3.8-flash" to "gemini-3.8-flash",
+            "gemini-4-carbon" to "gemini-4-carbon",
+            "gemini-4-argon" to "gemini-4-argon",
+            "glm-5.3" to "glm-5.3",
+            "glm-5.3-flash" to "glm-5.3-flash",
+            "kimi-k3.1-pro" to "kimi-k3.1-pro",
+            "kimi-k3.1-pro-highspeed" to "kimi-k3.1-pro-highspeed",
+            "kimi-k3" to "kimi-k3",
+            "minimax-m3.1-flash" to "minimax-m3.1-flash",
+        ),
+        prefixModelIds = false,
+    )
+
     // ---------- Qoder 中国版（qoder.cn） ----------
 
     /**
@@ -285,6 +336,7 @@ object ChannelConfigs {
     fun byModel(model: String): OpenAiChannelConfig? = when {
         model.startsWith("${LOOMY.prefix}/") -> LOOMY
         model.startsWith("${BUDDY.prefix}/") -> BUDDY
+        model.startsWith("${BUDDY_INTL.prefix}/") -> BUDDY_INTL
         model.startsWith("${QODERCN.prefix}/") -> QODERCN
         model.startsWith("${LOBSTERAI.prefix}/") -> LOBSTERAI
         model.startsWith("${DOUBAO.prefix}/") -> DOUBAO
@@ -296,6 +348,7 @@ object ChannelConfigs {
     fun byPrefix(prefix: String): OpenAiChannelConfig? = when (prefix) {
         LOOMY.prefix -> LOOMY
         BUDDY.prefix -> BUDDY
+        BUDDY_INTL.prefix -> BUDDY_INTL
         QODERCN.prefix -> QODERCN
         LOBSTERAI.prefix -> LOBSTERAI
         DOUBAO.prefix -> DOUBAO

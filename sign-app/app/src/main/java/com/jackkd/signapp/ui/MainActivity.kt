@@ -44,7 +44,9 @@ import com.jackkd.signapp.data.SignLog
 import com.jackkd.signapp.data.TraeAccount
 import com.jackkd.signapp.data.UploadAccount
 import com.jackkd.signapp.data.UploadWorkBuddyAccount
+import com.jackkd.signapp.data.UploadWorkBuddyIntlAccount
 import com.jackkd.signapp.data.WorkBuddyAccount
+import com.jackkd.signapp.data.WorkBuddyIntlAccount
 import com.jackkd.signapp.data.QoderCnAccount
 import com.jackkd.signapp.data.QoderCnAccountStore
 import com.jackkd.signapp.data.QoderCnCredentials
@@ -54,6 +56,7 @@ import com.jackkd.signapp.data.LoomyAccount
 import com.jackkd.signapp.data.LoomyAccountStore
 import com.jackkd.signapp.data.LoomyCredentials
 import com.jackkd.signapp.data.WorkBuddyAccountStore
+import com.jackkd.signapp.data.WorkBuddyIntlAccountStore
 import com.jackkd.signapp.data.LobsteraiAccount
 import com.jackkd.signapp.data.LobsteraiAccountStore
 import com.jackkd.signapp.data.LobsteraiCredentials
@@ -146,7 +149,7 @@ fun animateMainTheme(activity: android.app.Activity) {
     val dark = (activity.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
             android.content.res.Configuration.UI_MODE_NIGHT_YES
     val (s, e) = themeGrad(main.config.getColorTheme(), dark)
-    listOf(R.id.btnLoginTrae, R.id.btnTriggerTrae, R.id.btnLoginWorkBuddy, R.id.btnTriggerWb, R.id.btnLoginQoderCn, R.id.btnTriggerQc, R.id.btnLoginLoomy, R.id.btnTriggerLoomy, R.id.btnLoginLobster, R.id.btnTriggerLobster).forEach { id ->
+    listOf(R.id.btnLoginTrae, R.id.btnTriggerTrae, R.id.btnLoginWorkBuddy, R.id.btnLoginWorkBuddyIntl, R.id.btnTriggerWb, R.id.btnLoginQoderCn, R.id.btnTriggerQc, R.id.btnLoginLoomy, R.id.btnTriggerLoomy, R.id.btnLoginLobster, R.id.btnTriggerLobster).forEach { id ->
         activity.findViewById<android.view.View>(id)?.let {
             animateGradient(it, s, e, 8f)
         }
@@ -200,6 +203,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var accountStore: AccountStore
     private lateinit var gatewayStore: GatewayStore
     private lateinit var wbAccountStore: WorkBuddyAccountStore
+    private lateinit var wbIntlAccountStore: WorkBuddyIntlAccountStore
     private lateinit var qcAccountStore: QoderCnAccountStore
     private lateinit var loomyAccountStore: LoomyAccountStore
     private lateinit var lobsteraiAccountStore: LobsteraiAccountStore
@@ -209,6 +213,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var callLogStore: CallLogStore
     private lateinit var accountAdapter: AccountAdapter
     private lateinit var wbAccountAdapter: WorkBuddyAccountAdapter
+    private lateinit var wbIntlAccountAdapter: WorkBuddyIntlAccountAdapter
     private lateinit var qcAccountAdapter: QoderCnAccountAdapter
     private lateinit var loomyAccountAdapter: LoomyAccountAdapter
     private lateinit var lobsteraiAccountAdapter: LobsteraiAccountAdapter
@@ -274,6 +279,7 @@ class MainActivity : AppCompatActivity() {
     // 首页渠道卡片视图（4 张固定卡片）
     private lateinit var subTrae: TextView
     private lateinit var subWb: TextView
+    private lateinit var subWbi: TextView
     private lateinit var subQc: TextView
     private lateinit var subLoomy: TextView
     private lateinit var subLobster: TextView
@@ -281,6 +287,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var subMcloud: TextView
     private lateinit var badgeTrae: TextView
     private lateinit var badgeWb: TextView
+    private lateinit var badgeWbi: TextView
     private lateinit var badgeQc: TextView
     private lateinit var badgeLoomy: TextView
     private lateinit var badgeLobster: TextView
@@ -288,6 +295,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var badgeMcloud: TextView
     private lateinit var iconTrae: TextView
     private lateinit var iconWb: TextView
+    private lateinit var iconWbi: TextView
     private lateinit var iconQc: TextView
     private lateinit var iconLoomy: TextView
     private lateinit var iconLobster: TextView
@@ -327,6 +335,7 @@ class MainActivity : AppCompatActivity() {
         accountStore = AccountStore(this)
         gatewayStore = GatewayStore(this)
         wbAccountStore = WorkBuddyAccountStore(this)
+        wbIntlAccountStore = WorkBuddyIntlAccountStore(this)
         qcAccountStore = QoderCnAccountStore(this)
         loomyAccountStore = LoomyAccountStore(this)
         lobsteraiAccountStore = LobsteraiAccountStore(this)
@@ -400,16 +409,19 @@ class MainActivity : AppCompatActivity() {
         // 首页 4 张渠道卡片
         subTrae = findViewById(R.id.subTrae)
         subWb = findViewById(R.id.subWorkBuddy)
+        subWbi = findViewById(R.id.subWorkBuddyIntl)
         subQc = findViewById(R.id.subQoderCn)
         subLoomy = findViewById(R.id.subLoomy)
         subLobster = findViewById(R.id.subLobster)
         badgeTrae = findViewById(R.id.badgeTrae)
         badgeWb = findViewById(R.id.badgeWorkBuddy)
+        badgeWbi = findViewById(R.id.badgeWorkBuddyIntl)
         badgeQc = findViewById(R.id.badgeQoderCn)
         badgeLoomy = findViewById(R.id.badgeLoomy)
         badgeLobster = findViewById(R.id.badgeLobster)
         iconTrae = findViewById(R.id.iconTrae)
         iconWb = findViewById(R.id.iconWorkBuddy)
+        iconWbi = findViewById(R.id.iconWorkBuddyIntl)
         iconQc = findViewById(R.id.iconQoderCn)
         iconLoomy = findViewById(R.id.iconLoomy)
         iconLobster = findViewById(R.id.iconLobster)
@@ -444,6 +456,13 @@ class MainActivity : AppCompatActivity() {
         )
         rvWbAccounts.layoutManager = LinearLayoutManager(this)
         rvWbAccounts.adapter = wbAccountAdapter
+
+        // WorkBuddy 国际版：独立 Store + 独立 adapter，复用 pageWb 的 RecyclerView
+        // （showChannelDetail 里按 tab 切换 adapter/标题/按钮显隐）
+        wbIntlAccountAdapter = WorkBuddyIntlAccountAdapter(
+            onDetail = { acc -> openWbIntlDetail(acc) },
+            onDelete = { acc -> confirmDeleteWorkBuddyIntl(acc) }
+        )
 
         qcAccountAdapter = QoderCnAccountAdapter(
             onDetail = { acc -> openQcDetail(acc) },
@@ -491,7 +510,7 @@ class MainActivity : AppCompatActivity() {
             startActivity(Intent(this, WorkBuddyLoginActivity::class.java))
         }
         findViewById<TextView>(R.id.btnLoginWorkBuddyIntl).setOnClickListener {
-            startActivity(Intent(this, WorkBuddyLoginActivity::class.java).apply { putExtra("intl", true) })
+            startActivity(Intent(this, WorkBuddyIntlLoginActivity::class.java))
         }
         findViewById<TextView>(R.id.btnLoginQoderCn).setOnClickListener {
             startActivity(Intent(this, QoderCnLoginActivity::class.java))
@@ -535,6 +554,7 @@ class MainActivity : AppCompatActivity() {
         // 卡片点击 → 进入渠道详情（方案 A：MainActivity 内视图切换）
         findViewById<View>(R.id.cardTrae).setOnClickListener { showChannelDetail("TRAE") }
         findViewById<View>(R.id.cardWorkBuddy).setOnClickListener { showChannelDetail("WorkBuddy") }
+        findViewById<View>(R.id.cardWorkBuddyIntl).setOnClickListener { showChannelDetail("WorkBuddyIntl") }
         findViewById<View>(R.id.cardQoderCn).setOnClickListener { showChannelDetail("QoderCn") }
         findViewById<View>(R.id.cardLoomy).setOnClickListener { showChannelDetail("Loomy") }
         findViewById<View>(R.id.cardLobster).setOnClickListener { showChannelDetail("LobsterAI") }
@@ -547,6 +567,9 @@ class MainActivity : AppCompatActivity() {
         }
         findViewById<View>(R.id.addWorkBuddy).setOnClickListener {
             startActivity(Intent(this, WorkBuddyLoginActivity::class.java))
+        }
+        findViewById<View>(R.id.addWorkBuddyIntl).setOnClickListener {
+            startActivity(Intent(this, WorkBuddyIntlLoginActivity::class.java))
         }
         findViewById<View>(R.id.addQoderCn).setOnClickListener {
             startActivity(Intent(this, QoderCnLoginActivity::class.java))
@@ -680,6 +703,7 @@ class MainActivity : AppCompatActivity() {
     private fun currentChannelKey(): String = when (currentTab) {
         "TRAE" -> GatewayStore.CH_TRAE
         "WorkBuddy" -> GatewayStore.CH_BUDDY
+        "WorkBuddyIntl" -> GatewayStore.CH_BUDDY_INTL
         "Loomy" -> GatewayStore.CH_LOOMY
         "QoderCn" -> GatewayStore.CH_QODERCN
         "LobsterAI" -> GatewayStore.CH_LOBSTERAI
@@ -692,6 +716,7 @@ class MainActivity : AppCompatActivity() {
     private fun currentChannelName(): String = when (currentTab) {
         "TRAE" -> "TRAE"
         "WorkBuddy" -> "WorkBuddy"
+        "WorkBuddyIntl" -> "WorkBuddy 国际版"
         "Loomy" -> "Loomy"
         "QoderCn" -> "Qoder 中国版"
         "LobsterAI" -> "LobsterAI"
@@ -703,6 +728,8 @@ class MainActivity : AppCompatActivity() {
     /** 当前渠道完整账号列表（label, 渠道内标识, adapter 用的 accountId） */
     private fun currentChannelAccounts(): List<Triple<String, String, String>> = when (currentTab) {
         "WorkBuddy" -> wbAccountStore.load().filter { it.credentials.isComplete() }
+            .map { Triple(it.label, it.credentials.uid, it.id) }
+        "WorkBuddyIntl" -> wbIntlAccountStore.load().filter { it.credentials.isComplete() }
             .map { Triple(it.label, it.credentials.uid, it.id) }
         "Loomy" -> loomyAccountStore.load().filter { it.credentials.isComplete() }
             .map { Triple(it.label, it.credentials.userId, it.id) }
@@ -731,7 +758,20 @@ class MainActivity : AppCompatActivity() {
         gatewayPollHandler.removeCallbacks(gatewayPollRunnable)
         pageTraeGateway.visibility = View.GONE
         pageTrae.visibility = if (tab == "TRAE") View.VISIBLE else View.GONE
-        pageWb.visibility = if (tab == "WorkBuddy") View.VISIBLE else View.GONE
+        pageWb.visibility = if (tab == "WorkBuddy" || tab == "WorkBuddyIntl") View.VISIBLE else View.GONE
+        if (tab == "WorkBuddyIntl") {
+            // 国际版复用 pageWb 的 RecyclerView，但换独立 adapter，并隐藏签到/时间按钮
+            rvWbAccounts.adapter = wbIntlAccountAdapter
+            wbIntlAccountAdapter.submit(wbIntlAccountStore.load())
+            findViewById<View>(R.id.btnTriggerWb)?.visibility = View.GONE
+            findViewById<View>(R.id.btnLocalWb)?.visibility = View.GONE
+            findViewById<View>(R.id.btnSetWbSchedule)?.visibility = View.GONE
+        } else if (tab == "WorkBuddy") {
+            rvWbAccounts.adapter = wbAccountAdapter
+            findViewById<View>(R.id.btnTriggerWb)?.visibility = View.VISIBLE
+            findViewById<View>(R.id.btnLocalWb)?.visibility = View.VISIBLE
+            findViewById<View>(R.id.btnSetWbSchedule)?.visibility = View.VISIBLE
+        }
         pageQc.visibility = if (tab == "QoderCn") View.VISIBLE else View.GONE
         pageLoomy.visibility = if (tab == "Loomy") View.VISIBLE else View.GONE
         pageLobster.visibility = if (tab == "LobsterAI") View.VISIBLE else View.GONE
@@ -740,6 +780,7 @@ class MainActivity : AppCompatActivity() {
         detailChannelName.text = when (tab) {
             "TRAE" -> "TRAE"
             "WorkBuddy" -> "WorkBuddy_国内版"
+            "WorkBuddyIntl" -> "WorkBuddy 国际版"
             "QoderCn" -> "Qoder 中国版"
             "LobsterAI" -> "LobsterAI"
             "豆包" -> "豆包"
@@ -747,7 +788,7 @@ class MainActivity : AppCompatActivity() {
             else -> "Loomy"
         }
         btnGatewayEntry.visibility =
-            if (tab == "TRAE" || tab == "WorkBuddy" || tab == "Loomy" || tab == "QoderCn" || tab == "LobsterAI" || tab == "豆包" || tab == "中国移动云盘") View.VISIBLE
+            if (tab == "TRAE" || tab == "WorkBuddy" || tab == "WorkBuddyIntl" || tab == "Loomy" || tab == "QoderCn" || tab == "LobsterAI" || tab == "豆包" || tab == "中国移动云盘") View.VISIBLE
             else View.GONE
     }
 
@@ -760,7 +801,7 @@ class MainActivity : AppCompatActivity() {
             gatewayPollHandler.removeCallbacks(gatewayPollRunnable)
             pageTraeGateway.visibility = View.GONE
             pageTrae.visibility = if (currentTab == "TRAE") View.VISIBLE else View.GONE
-            pageWb.visibility = if (currentTab == "WorkBuddy") View.VISIBLE else View.GONE
+            pageWb.visibility = if (currentTab == "WorkBuddy" || currentTab == "WorkBuddyIntl") View.VISIBLE else View.GONE
             pageQc.visibility = if (currentTab == "QoderCn") View.VISIBLE else View.GONE
             pageLoomy.visibility = if (currentTab == "Loomy") View.VISIBLE else View.GONE
             pageLobster.visibility = if (currentTab == "LobsterAI") View.VISIBLE else View.GONE
@@ -1946,6 +1987,7 @@ class MainActivity : AppCompatActivity() {
         }
         accountAdapter.submit(accountStore.load())
         wbAccountAdapter.submit(wbAccountStore.load())
+        wbIntlAccountAdapter.submit(wbIntlAccountStore.load())
         qcAccountAdapter.submit(qcAccountStore.load())
         loomyAccountAdapter.submit(loomyAccountStore.load())
         lobsteraiAccountAdapter.submit(lobsteraiAccountStore.load())
@@ -1969,6 +2011,7 @@ class MainActivity : AppCompatActivity() {
         updateHomeSummary()
         setChannelIcon(iconTrae, R.color.channel_trae, "T")
         setChannelIcon(iconWb, R.color.channel_workbuddy, "W")
+        setChannelIcon(iconWbi, R.color.channel_workbuddy, "W")
         setChannelIcon(iconQc, R.color.channel_qodercn, "Q")
         setChannelIcon(iconLoomy, R.color.channel_loomy, "L")
         setChannelIcon(iconLobster, R.color.channel_lobsterai, "🦞")
@@ -1981,6 +2024,10 @@ class MainActivity : AppCompatActivity() {
         updateChannelCard(
             subWb, badgeWb,
             wbAccountAdapter.accountCount(), wbAccountAdapter.sumCredits(), wbAccountAdapter.expiredCount()
+        )
+        updateChannelCard(
+            subWbi, badgeWbi,
+            wbIntlAccountAdapter.accountCount(), wbIntlAccountAdapter.sumCredits(), wbIntlAccountAdapter.expiredCount()
         )
         updateChannelCard(
             subQc, badgeQc,
@@ -2745,6 +2792,33 @@ private fun showGithubDialog() {
                 wbAccountAdapter.submit(wbAccountStore.load())
             }
 
+            // WorkBuddy 国际版：独立云端文件 + 独立 Store，与国内版互不干扰
+            val wbIntlRaw = withContext(Dispatchers.IO) {
+                runCatching { api.readRepoFile(config.repoOwner, config.repoName, config.wbIntlCredentialsPath) }.getOrNull()
+            }
+            if (wbIntlRaw != null) {
+                val wbIntlList = parseCloudWorkBuddyIntl(wbIntlRaw)
+                val wbIntlValidUids = mutableSetOf<String>()
+                for (ua in wbIntlList) {
+                    val at = CredentialCrypto.decrypt(ua.accessToken)
+                    val rt = CredentialCrypto.decrypt(ua.refreshToken)
+                    if (at.startsWith("v1:") || rt.startsWith("v1:")) continue
+                    if (ua.uid.isNotBlank()) wbIntlValidUids.add(ua.uid)
+                    val acc = WorkBuddyIntlAccount(
+                        id = "cloud_wbi_" + (ua.uid.ifBlank { ua.label }),
+                        label = ua.label.ifBlank { (ua.nickname.ifBlank { "WorkBuddy 国际版" }) },
+                        credentials = WorkBuddyIntlCredentials(
+                            accessToken = at, refreshToken = rt,
+                            domain = ua.domain.ifBlank { com.jackkd.signapp.net.WorkBuddyApi.DOMAIN_INTL },
+                            uid = ua.uid, enterpriseId = ua.enterpriseId, nickname = ua.nickname
+                        )
+                    )
+                    wbIntlAccountStore.addOrUpdate(acc)
+                }
+                wbIntlAccountStore.retainUids(wbIntlValidUids)
+                wbIntlAccountAdapter.submit(wbIntlAccountStore.load())
+            }
+
             val qcRaw = withContext(Dispatchers.IO) {
                 runCatching { api.readRepoFile(config.repoOwner, config.repoName, config.qcCredentialsPath) }.getOrNull()
             }
@@ -2931,6 +3005,10 @@ private fun showGithubDialog() {
         startActivity(Intent(this, WorkBuddyAccountDetailActivity::class.java).putExtra("account_id", acc.id))
     }
 
+    private fun openWbIntlDetail(acc: WorkBuddyIntlAccount) {
+        startActivity(Intent(this, WorkBuddyIntlAccountDetailActivity::class.java).putExtra("account_id", acc.id))
+    }
+
     private fun openQcDetail(acc: QoderCnAccount) {
         startActivity(Intent(this, QoderCnAccountDetailActivity::class.java).putExtra("account_id", acc.id))
     }
@@ -3084,6 +3162,21 @@ private fun showGithubDialog() {
             .show()
     }
 
+    private fun confirmDeleteWorkBuddyIntl(acc: WorkBuddyIntlAccount) {
+        MaterialAlertDialogBuilder(this)
+            .setTitle("删除 WorkBuddy 国际版 账号")
+            .setMessage("确定删除 ${acc.label} 吗？\n\n将从本地和云端(GitHub)同时删除。")
+            .setPositiveButton("删除", { _, _ ->
+                if (!config.verified) {
+                    Toast.makeText(this, "请先完成 GitHub 授权", Toast.LENGTH_SHORT).show()
+                    return@setPositiveButton
+                }
+                deleteWbIntlAccountSync(acc)
+            })
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
     /**
      * 解析云端 workbuddy_accounts.json，兼容对外 snake_case 与历史 camelCase 字段名。
      * 手动解析（而非 Gson 绑定 data class）：避免缺失字段被注入成 null 触发 .isBlank()/.ifBlank() NPE。
@@ -3104,6 +3197,38 @@ private fun showGithubDialog() {
             for (i in 0 until arr.size()) {
                 out.add(
                     UploadWorkBuddyAccount(
+                        label = field(arr, i, "label", "label"),
+                        accessToken = field(arr, i, "access_token", "accessToken"),
+                        refreshToken = field(arr, i, "refresh_token", "refreshToken"),
+                        uid = field(arr, i, "user_id", "uid"),
+                        domain = field(arr, i, "domain", "domain"),
+                        enterpriseId = field(arr, i, "enterprise_id", "enterpriseId"),
+                        nickname = field(arr, i, "nickname", "nickname")
+                    )
+                )
+            }
+            out
+        } catch (e: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun parseCloudWorkBuddyIntl(raw: String): List<UploadWorkBuddyIntlAccount> {
+        fun field(arr: com.google.gson.JsonArray, i: Int, keySnake: String, keyCamel: String): String {
+            return try {
+                val el = arr[i]
+                if (el is com.google.gson.JsonObject) {
+                    val v = if (el.has(keySnake)) el.get(keySnake) else el.get(keyCamel)
+                    if (v != null && !v.isJsonNull) v.asString else ""
+                } else ""
+            } catch (_: Exception) { "" }
+        }
+        return try {
+            val arr = com.google.gson.JsonParser.parseString(raw).asJsonArray
+            val out = ArrayList<UploadWorkBuddyIntlAccount>()
+            for (i in 0 until arr.size()) {
+                out.add(
+                    UploadWorkBuddyIntlAccount(
                         label = field(arr, i, "label", "label"),
                         accessToken = field(arr, i, "access_token", "accessToken"),
                         refreshToken = field(arr, i, "refresh_token", "refreshToken"),
@@ -3525,6 +3650,50 @@ private fun showGithubDialog() {
         }
     }
 
+    private fun deleteWbIntlAccountSync(acc: WorkBuddyIntlAccount) {
+        Toast.makeText(this, "正在从云端删除 ${acc.label}...", Toast.LENGTH_SHORT).show()
+        lifecycleScope.launch {
+            val api = GithubApi(config.username, config.token)
+
+            val raw = withContext(Dispatchers.IO) {
+                runCatching { api.readRepoFile(config.repoOwner, config.repoName, config.wbIntlCredentialsPath) }.getOrNull()
+            }
+            if (raw == null) {
+                wbIntlAccountStore.remove(acc.id)
+                refresh()
+                Toast.makeText(this@MainActivity, "${acc.label} 已删除（云端无账号文件）", Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+
+            val cloudList: List<UploadWorkBuddyIntlAccount> = parseCloudWorkBuddyIntl(raw)
+
+            val remaining = cloudList.filterNot { it.uid == acc.credentials.uid }
+            if (remaining.size == cloudList.size) {
+                wbIntlAccountStore.remove(acc.id)
+                refresh()
+                Toast.makeText(this@MainActivity, "${acc.label} 已删除（云端未找到该账号）", Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+
+            val error = withContext(Dispatchers.IO) {
+                runCatching {
+                    UploadService(api, config.repoOwner, config.repoName, config.workflowBranch)
+                        .uploadWorkBuddyIntlAccounts(remaining, merge = false)
+                }.getOrNull()
+            }
+            if (error != null) {
+                Toast.makeText(this@MainActivity, "云端删除失败：$error\n本地账号未删除", Toast.LENGTH_LONG).show()
+                return@launch
+            }
+
+            wbIntlAccountStore.remove(acc.id)
+            refresh()
+            refreshAccountCredits(true)
+            logStore.add(SignLog(System.currentTimeMillis(), acc.label, "删除成功", "已从本地和云端删除 WorkBuddy 国际版"))
+            Toast.makeText(this@MainActivity, "${acc.label} 已从本地和云端删除", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     /** 云端凭证加密设置：显示密钥并引导配置到 GitHub Secret SIGN_KEY */
     private fun showCryptoDialog() {
         val view = LayoutInflater.from(this).inflate(R.layout.dialog_crypto, null)
@@ -3918,6 +4087,7 @@ private fun showGithubDialog() {
             // 并行拉取云端文件
             val traeRaw = async(Dispatchers.IO) { runCatching { api.readRepoFile(owner, repo, config.credentialsPath) }.getOrNull() }
             val wbRaw = async(Dispatchers.IO) { runCatching { api.readRepoFile(owner, repo, config.wbCredentialsPath) }.getOrNull() }
+            val wbIntlRaw = async(Dispatchers.IO) { runCatching { api.readRepoFile(owner, repo, config.wbIntlCredentialsPath) }.getOrNull() }
             val schRaw = async(Dispatchers.IO) { runCatching { api.readRepoFile(owner, repo, config.workflowPath) }.getOrNull() }
             val wbSchRaw = async(Dispatchers.IO) { runCatching { api.readRepoFile(owner, repo, config.wbWorkflowPath) }.getOrNull() }
             val qcRaw = async(Dispatchers.IO) { runCatching { api.readRepoFile(owner, repo, config.qcCredentialsPath) }.getOrNull() }
@@ -3988,6 +4158,7 @@ private fun showGithubDialog() {
 
             val traeAccounts = traeRaw.await()
             val wbAccounts = wbRaw.await()
+            val wbIntlAccountsRaw = wbIntlRaw.await()
             val schedule = schRaw.await()
             val wbSchedule = wbSchRaw.await()
             val qcAccounts = qcRaw.await()
@@ -4059,6 +4230,27 @@ private fun showGithubDialog() {
                     }
                     // 删除同步：云端已经没有的 WorkBuddy 账号，本地也一并清掉
                     wbAccountStore.retainUids(wbValidUids)
+                } catch (e: Exception) { }
+                try {
+                    val list: List<UploadWorkBuddyIntlAccount> = parseCloudWorkBuddyIntl(wbIntlAccountsRaw ?: "")
+                    val wbIntlValidUids = mutableSetOf<String>()
+                    for (ua in list) {
+                        val at = CredentialCrypto.decrypt(ua.accessToken)
+                        val rt = CredentialCrypto.decrypt(ua.refreshToken)
+                        if (at.startsWith("v1:") || rt.startsWith("v1:")) continue
+                        if (ua.uid.isNotBlank()) wbIntlValidUids.add(ua.uid)
+                        val acc = WorkBuddyIntlAccount(
+                            id = "cloud_wbi_" + (ua.uid.ifBlank { ua.label }),
+                            label = ua.label.ifBlank { (ua.nickname.ifBlank { "WorkBuddy 国际版" }) },
+                            credentials = WorkBuddyIntlCredentials(
+                                accessToken = at, refreshToken = rt,
+                                domain = ua.domain.ifBlank { com.jackkd.signapp.net.WorkBuddyApi.DOMAIN_INTL },
+                                uid = ua.uid, enterpriseId = ua.enterpriseId, nickname = ua.nickname
+                            )
+                        )
+                        wbIntlAccountStore.addOrUpdate(acc)
+                    }
+                    wbIntlAccountStore.retainUids(wbIntlValidUids)
                 } catch (e: Exception) { }
                 try {
                     val list: List<UploadQoderCnAccount> = parseCloudQoderCn(qcAccounts ?: "")
@@ -5005,6 +5197,104 @@ class WorkBuddyAccountAdapter(
         holder.root.setOnClickListener { onDetail(acc) }
         btnDel.setOnClickListener { onDelete(acc) }
         holder.root.findViewById<TextView>(R.id.btnLocalCheckin).setOnClickListener { onLocalCheckin(acc) }
+    }
+}
+
+class WorkBuddyIntlAccountAdapter(
+    private val onDetail: (WorkBuddyIntlAccount) -> Unit,
+    private val onDelete: (WorkBuddyIntlAccount) -> Unit,
+) : RecyclerView.Adapter<WorkBuddyIntlAccountAdapter.VH>() {
+
+    private var items: List<WorkBuddyIntlAccount> = emptyList()
+
+    /** 首页卡片汇总：账号数 */
+    fun accountCount(): Int = items.size
+    private val credits = HashMap<String, String>()   // accountId -> 额度显示文本
+    private val colors = HashMap<String, Int>()        // accountId -> 文本颜色资源（0=主题色）
+    private val expired = HashMap<String, Boolean>()   // accountId -> 凭证已失效标记
+
+    /** 主题切换重建前快照：额度/颜色/失效标记（restoreCredits 对应恢复，避免重建后闪成 "--"） */
+    fun snapshotCredits(): Triple<HashMap<String, String>, HashMap<String, Int>, HashMap<String, Boolean>> =
+        Triple(HashMap(credits), HashMap(colors), HashMap(expired))
+
+    /** 重建后恢复额度显示（只回填 map，不触发生效判定等云端逻辑） */
+    fun restoreCredits(snap: Triple<HashMap<String, String>, HashMap<String, Int>, HashMap<String, Boolean>>) {
+        credits.putAll(snap.first)
+        colors.putAll(snap.second)
+        expired.putAll(snap.third)
+        notifyDataSetChanged()
+    }
+
+    /** 首页卡片汇总：总额度 = 解析额度文本数字求和；null = 尚无有效数据（显示 --） */
+    fun sumCredits(): Double? {
+        if (items.isEmpty()) return 0.0
+        var any = false
+        var total = 0.0
+        for ((id, text) in credits) {
+            if (items.any { it.id == id }) {
+                val num = parseCreditsNumber(text)
+                if (num != null) { any = true; total += num }
+            }
+        }
+        return if (!any) null else total
+    }
+
+    /** 首页卡片汇总：过期（凭证失效）账号数 */
+    fun expiredCount(): Int = expired.values.count { it }
+
+    /** 弹窗展示用：某账号当前额度文本（null = 还没查到） */
+    fun creditsOf(accountId: String): String? = credits[accountId]
+
+    fun submit(list: List<WorkBuddyIntlAccount>) {
+        items = list
+        // 注意：不清空已获取的额度，列表重载时保留旧值，只有拿到新结果才更新（避免闪动）
+        notifyDataSetChanged()
+    }
+
+    /**
+     * 异步查询结果回填：按账号 id 更新"当前积分"行。
+     * @param tokenExpired 凭证已失效（服务端拒绝）：到期行强制显示红色"凭证已过期"
+     */
+    fun setCredits(accountId: String, text: String, colorRes: Int = 0, tokenExpired: Boolean = false) {
+        credits[accountId] = text
+        colors[accountId] = colorRes
+        expired[accountId] = tokenExpired
+        val idx = items.indexOfFirst { it.id == accountId }
+        if (idx >= 0) notifyItemChanged(idx)
+    }
+
+    class VH(val root: android.view.View) : RecyclerView.ViewHolder(root)
+
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
+        val view = LayoutInflater.from(parent.context).inflate(R.layout.item_account, parent, false)
+        return VH(view)
+    }
+
+    override fun getItemCount(): Int = items.size
+
+    override fun onBindViewHolder(holder: VH, position: Int) {
+        val acc = items[position]
+        val tvLabel = holder.root.findViewById<TextView>(R.id.tvAccountLabel)
+        val tvSub = holder.root.findViewById<TextView>(R.id.tvAccountSub)
+        val tvCredits = holder.root.findViewById<TextView>(R.id.tvAccountCredits)
+        val tvExpiry = holder.root.findViewById<TextView>(R.id.tvTokenExpiry)
+        val btnDel = holder.root.findViewById<TextView>(R.id.btnDelete)
+        holder.root.findViewById<TextView>(R.id.btnLocalCheckin)?.visibility = android.view.View.GONE
+        tvLabel.text = acc.label
+        tvSub.text = "UID: " + acc.credentials.uid.ifBlank { "未获取" }
+        tvCredits.text = credits[acc.id] ?: "当前积分 --"
+        val clr = colors[acc.id]
+        tvCredits.setTextColor(if (clr != null && clr != 0) ContextCompat.getColor(holder.root.context, clr) else themePrimary(holder.root.context))
+        if (expired[acc.id] == true) {
+            // 凭证已失效（服务端拒绝）：优先显示"已过期"，覆盖 JWT exp 判断
+            tvExpiry.visibility = View.VISIBLE
+            tvExpiry.setTextColor(ContextCompat.getColor(holder.root.context, R.color.error_red))
+            tvExpiry.text = "凭证已过期"
+        } else {
+            renderTokenExpiry(tvExpiry, acc.credentials.accessToken)
+        }
+        holder.root.setOnClickListener { onDetail(acc) }
+        btnDel.setOnClickListener { onDelete(acc) }
     }
 }
 

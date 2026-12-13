@@ -9,6 +9,7 @@ import com.jackkd.signapp.data.ScheduleTime
 import com.jackkd.signapp.data.TraeAccount
 import com.jackkd.signapp.data.UploadAccount
 import com.jackkd.signapp.data.UploadWorkBuddyAccount
+import com.jackkd.signapp.data.UploadWorkBuddyIntlAccount
 import com.jackkd.signapp.data.UploadQoderCnAccount
 import com.jackkd.signapp.data.UploadLoomyAccount
 import com.jackkd.signapp.data.LoomyScheduleTime
@@ -39,6 +40,13 @@ class UploadService(
 
     /** 上传前对 WorkBuddy token 加密（仅开启加密时） */
     private fun encWb(u: UploadWorkBuddyAccount): UploadWorkBuddyAccount =
+        if (CredentialCrypto.isEnabled()) u.copy(
+            accessToken = CredentialCrypto.encrypt(u.accessToken),
+            refreshToken = CredentialCrypto.encrypt(u.refreshToken)
+        ) else u
+
+    /** 上传前对 WorkBuddy 国际版 token 加密（仅开启加密时） */
+    private fun encWbIntl(u: UploadWorkBuddyIntlAccount): UploadWorkBuddyIntlAccount =
         if (CredentialCrypto.isEnabled()) u.copy(
             accessToken = CredentialCrypto.encrypt(u.accessToken),
             refreshToken = CredentialCrypto.encrypt(u.refreshToken)
@@ -131,6 +139,9 @@ class UploadService(
         const val WB_ACCOUNTS_FILE = "scripts/workbuddy_accounts.json"
         const val WB_SCRIPT_FILE = "scripts/workbuddy_checkin_multi.py"
         const val WB_WORKFLOW_FILE = ".github/workflows/workbuddy-checkin.yml"
+
+        // WorkBuddy 国际版（独立凭证文件，仅账号同步，无签到脚本/workflow）
+        const val WB_INTL_ACCOUNTS_FILE = "scripts/workbuddy-intl-accounts.json"
 
         // Qoder 中国版
         const val QC_ACCOUNTS_FILE = "scripts/qodercn_accounts.json"
@@ -226,6 +237,22 @@ class UploadService(
             if (!scriptExists) files[WB_SCRIPT_FILE] = WB_SIGN_SCRIPT
             if (schedule != null) files[WB_WORKFLOW_FILE] = buildWorkBuddyWorkflow(schedule)
             api.updateMultipleFiles(owner, repo, branch, files, "同步 WorkBuddy 签到账号与时间")
+        } catch (e: Exception) {
+            e.printStackTrace(); e.message ?: "上传异常"
+        }
+    }
+
+    /**
+     * 上传 WorkBuddy 国际版账号到独立文件 scripts/workbuddy-intl-accounts.json。
+     * 只同步凭证，不写签到脚本/workflow（国际版无签到接口，且不能让国内版脚本
+     * 用 CN 端点刷新国际版 token）。
+     * @param merge=true 先与云端合并（防覆盖其它端账号）；false 用于删除流程精确覆盖。
+     */
+    fun uploadWorkBuddyIntlAccounts(accounts: List<UploadWorkBuddyIntlAccount>, merge: Boolean = true): String? {
+        return try {
+            val text = gson.toJson(accounts.map { encWbIntl(it) })
+            val content = if (merge) mergeWithCloud(WB_INTL_ACCOUNTS_FILE, text, listOf("user_id", "uid")) else text
+            api.updateMultipleFiles(owner, repo, branch, mapOf(WB_INTL_ACCOUNTS_FILE to content), "同步 WorkBuddy 国际版账号")
         } catch (e: Exception) {
             e.printStackTrace(); e.message ?: "上传异常"
         }

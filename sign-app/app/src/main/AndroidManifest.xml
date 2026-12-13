@@ -37,6 +37,9 @@
             android:name=".ui.WorkBuddyAccountDetailActivity"
             android:exported="false" />
         <activity
+            android:name=".ui.WorkBuddyIntlAccountDetailActivity"
+            android:exported="false" />
+        <activity
             android:name=".ui.QoderCnAccountDetailActivity"
             android:exported="false" />
         <activity
@@ -53,6 +56,10 @@
 
         <activity
             android:name=".ui.WorkBuddyLoginActivity"
+            android:exported="false"
+            android:launchMode="singleTask" />
+        <activity
+            android:name=".ui.WorkBuddyIntlLoginActivity"
             android:exported="false"
             android:launchMode="singleTask" />
 

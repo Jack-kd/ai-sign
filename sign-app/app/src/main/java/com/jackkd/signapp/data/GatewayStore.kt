@@ -140,11 +140,12 @@ class GatewayStore(context: Context) {
         const val CH_TRAE = "trae"
         const val CH_LOOMY = "loomy"
         const val CH_BUDDY = "buddy"
+        const val CH_BUDDY_INTL = "buddyintl"
         const val CH_QODERCN = "qodercn"
         const val CH_LOBSTERAI = "lobsterai"
         const val CH_DOUBAO = "doubao"
         const val CH_MCLOUD = "mcloud"
-        val ALL_CHANNELS = listOf(CH_TRAE, CH_LOOMY, CH_BUDDY, CH_QODERCN, CH_LOBSTERAI, CH_DOUBAO, CH_MCLOUD)
+        val ALL_CHANNELS = listOf(CH_TRAE, CH_LOOMY, CH_BUDDY, CH_BUDDY_INTL, CH_QODERCN, CH_LOBSTERAI, CH_DOUBAO, CH_MCLOUD)
     }
 
     /** 某渠道网关的用户意图：是否该保持运行（默认关） */

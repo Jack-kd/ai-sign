@@ -61,11 +61,13 @@ class GatewayService : Service() {
         const val PORT_LOBSTERAI = 8791
         const val PORT_DOUBAO = 8792
         const val PORT_MCLOUD = 8793
+        const val PORT_BUDDY_INTL = 8794
 
         private val CHANNELS = mapOf(
             GatewayStore.CH_TRAE to PORT_TRAE,
             GatewayStore.CH_LOOMY to PORT_LOOMY,
             GatewayStore.CH_BUDDY to PORT_BUDDY,
+            GatewayStore.CH_BUDDY_INTL to PORT_BUDDY_INTL,
             GatewayStore.CH_QODERCN to PORT_QODERCN,
             GatewayStore.CH_LOBSTERAI to PORT_LOBSTERAI,
             GatewayStore.CH_DOUBAO to PORT_DOUBAO,
@@ -184,9 +186,11 @@ class GatewayService : Service() {
         val mcloudStore = com.jackkd.signapp.data.McloudAccountStore(this)
         // Qoder 中国版签名 WASM 只在 8790 端口加载（其它渠道不占这 292KB 内存）
         val qoderCnWasm = if (channel == GatewayStore.CH_QODERCN) loadQoderCnWasm() else null
+        val workBuddyIntlStore = com.jackkd.signapp.data.WorkBuddyIntlAccountStore(this)
         val srv = LocalApiServer(
             store, accountStore, loomyStore, workBuddyStore, basePort,
-            qoderCnStore, lobsteraiStore, doubaoStore, mcloudStore, qoderCnWasm
+            qoderCnStore, lobsteraiStore, doubaoStore, mcloudStore, qoderCnWasm,
+            workBuddyIntlStore
         )
         liveServers[channel] = srv
         srv.callLogStore = CallLogStore(this)
@@ -296,10 +300,9 @@ class GatewayService : Service() {
                 val name = when (ch) {
                     GatewayStore.CH_LOOMY -> "Loomy"
                     GatewayStore.CH_BUDDY -> "WorkBuddy"
+                    GatewayStore.CH_BUDDY_INTL -> "WorkBuddy国际"
                     GatewayStore.CH_QODERCN -> "Qoder中国版"
                     GatewayStore.CH_LOBSTERAI -> "LobsterAI"
-                    GatewayStore.CH_DOUBAO -> "豆包"
-                    GatewayStore.CH_MCLOUD -> "中国移动云盘"
                     GatewayStore.CH_DOUBAO -> "豆包"
                     GatewayStore.CH_MCLOUD -> "中国移动云盘"
                     else -> "TRAE"

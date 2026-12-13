@@ -57,6 +57,7 @@ import com.jackkd.signapp.data.LoomyAccountStore
 import com.jackkd.signapp.data.LoomyCredentials
 import com.jackkd.signapp.data.WorkBuddyAccountStore
 import com.jackkd.signapp.data.WorkBuddyIntlAccountStore
+import com.jackkd.signapp.data.WorkBuddyIntlCredentials
 import com.jackkd.signapp.data.LobsteraiAccount
 import com.jackkd.signapp.data.LobsteraiAccountStore
 import com.jackkd.signapp.data.LobsteraiCredentials

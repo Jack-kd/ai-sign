@@ -90,13 +90,13 @@ object ChannelConfigs {
             "origin" to "https://www.codebuddy.cn",
             "referer" to "https://www.codebuddy.cn/",
             "x-requested-with" to "XMLHttpRequest",
-            "x-domain" to "copilot.tencent.com",
             "x-ide-name" to "WorkBuddy",
             "x-ide-type" to "WorkBuddy",
             "x-ide-version" to "5.6.2",
             "x-product" to "SaaS",
             "user-agent" to "WorkBuddy/5.6.2 WorkBuddy/5.6.2 CLI/2.63.2",
         ),
+        workbuddyDomain = "copilot.tencent.com",
         models = listOf(
             "auto" to "auto",
             "hy4std" to "hy4std",
@@ -131,7 +131,6 @@ object ChannelConfigs {
         extraHeaders = mapOf(
             "origin" to "https://www.workbuddy.ai",
             "referer" to "https://www.workbuddy.ai/",
-            "x-domain" to "www.workbuddy.ai",
             "x-product-code" to "workbuddy",
             "x-agent-purpose" to "conversation",
             "x-ide-name" to "WorkBuddy",
@@ -140,6 +139,8 @@ object ChannelConfigs {
             "x-product" to "WorkBuddy",
             "user-agent" to "WorkBuddy/5.5.2 WorkBuddy/5.5.2 CLI/5.5.2",
         ),
+        workbuddyDomain = "www.workbuddy.ai",
+        requireSystemFirst = true,
         models = listOf(
             "default-model" to "default-model",
             "max-model" to "max-model",

@@ -44,6 +44,14 @@ data class OpenAiChannelConfig(
     val contextWindows: Map<String, Int> = emptyMap(),
     /** 静态表里支持识图的模型 id（LobsterAI 上游 supportsImage 实测值） */
     val visionModels: Set<String> = emptySet(),
+    /**
+     * WorkBuddy 系（国内 buddy / 国际 workbuddy）专用：上游硬校验会话身份头，
+     * 缺这些头直接 400 bad_request。值 = 该渠道的 X-Domain。
+     * null = 不注入（其它渠道零影响）。
+     */
+    val workbuddyDomain: String? = null,
+    /** 国际版 true：body 首条必须是 system（国内版网关不校验） */
+    val requireSystemFirst: Boolean = false,
 ) {
     /** 模型表转 /v1/models 条目 */
     fun toModelsArray(): JSONArray = JSONArray().apply {
@@ -223,12 +231,41 @@ object OpenAiChannelGateway {
         upstream.put("stream", true)
         upstream.put("model", model)
 
+        // WorkBuddy 国际版：body 首条必须是 system，否则网关 11128/bad_request
+        if (cfg.requireSystemFirst) {
+            val msgs = upstream.optJSONArray("messages")
+            val firstRole = msgs?.optJSONObject(0)?.optString("role", "") ?: ""
+            if (firstRole.lowercase() != "system") {
+                val patched = org.json.JSONArray()
+                patched.put(JSONObject().put("role", "system").put("content", "You are a helpful assistant."))
+                if (msgs != null) for (i in 0 until msgs.length()) patched.put(msgs.opt(i))
+                upstream.put("messages", patched)
+            }
+        }
+
         val hb = okhttp3.Headers.Builder()
             .add("Accept", "text/event-stream")
             .add("Content-Type", "application/json")
             .add("Authorization", "Bearer $token")
-        cfg.extraHeaders.forEach { (k, v) -> hb.add(k, v) }
+        cfg.extraHeaders.forEach { (k, v) ->
+            // X-Domain 由 workbuddy 身份头统一注入，避免静态小写 x-domain 重复
+            if (cfg.workbuddyDomain == null || !k.equals("x-domain", true)) hb.add(k, v)
+        }
         cfg.tokenHeaderName?.let { hb.add(it, token) }
+
+        // WorkBuddy 系：注入官方 CLI 的会话/身份头（缺这些头上游直接 400）
+        val wbDomain = cfg.workbuddyDomain
+        if (wbDomain != null) {
+            val msgId = java.util.UUID.randomUUID().toString()
+            val sub = jwtSub(token)
+            hb.add("X-Conversation-ID", stableConversationId(upstream.optJSONArray("messages"), wbDomain))
+            hb.add("X-Conversation-Request-ID", java.util.UUID.randomUUID().toString())
+            hb.add("X-Conversation-Message-ID", msgId)
+            hb.add("X-Request-ID", msgId)
+            if (sub.isNotBlank()) hb.add("X-User-Id", sub) else hb.add("X-No-User-Id", "1")
+            hb.add("X-No-Enterprise-Id", "1")
+            hb.add("X-Domain", wbDomain)
+        }
 
         val req = okhttp3.Request.Builder()
             .url(cfg.baseUrl + cfg.chatPath)
@@ -279,6 +316,56 @@ object OpenAiChannelGateway {
             if (err == null) err = "interrupted"
         }
         onResult(err)
+    }
+
+    // ---------- WorkBuddy 身份头辅助 ----------
+
+    /** 从 access_token(JWT) 的 payload 取 sub（用户 uid）；解不出返回空串。 */
+    private fun jwtSub(token: String): String {
+        val parts = token.trim().split(".")
+        if (parts.size != 3) return ""
+        return try {
+            val mid = parts[1].padEnd((parts[1].length + 3) / 4 * 4, '=')
+                .replace('-', '+').replace('_', '/')
+            val payload = JSONObject(String(android.util.Base64.decode(mid, android.util.Base64.DEFAULT), Charsets.UTF_8))
+            payload.optString("sub", "")
+        } catch (_: Exception) { "" }
+    }
+
+    /**
+     * 会话内稳定的 X-Conversation-ID：按「首条 system + 首条 user 消息内容」派生一个
+     * v4 形状 UUID（同一次对话跨请求不变）。导不出（无 user 消息）时退化为随机 UUID。
+     * 对齐插件 workbuddyConversationIdOf / WorkBuddy-Hub deriveStableConversationId。
+     */
+    private fun stableConversationId(messages: JSONArray?, domain: String): String {
+        var systemKey: String? = null
+        var userKey: String? = null
+        if (messages != null) {
+            for (i in 0 until messages.length()) {
+                val m = messages.optJSONObject(i) ?: continue
+                when (m.optString("role", "").lowercase()) {
+                    "system" -> if (systemKey == null) systemKey = contentKey(m.opt("content"))
+                    "user" -> if (userKey == null) userKey = contentKey(m.opt("content"))
+                }
+                if (systemKey != null && userKey != null) break
+            }
+        }
+        val seed = if (userKey == null) return java.util.UUID.randomUUID().toString()
+            else "dsh-signapp/wb-conversation/v1|$domain|$systemKey|$userKey"
+        // 由 seed 派生确定性 UUID：MD5 前 16 字节，按 v4 规则修正 version/variant 位
+        val md5 = java.security.MessageDigest.getInstance("MD5").digest(seed.toByteArray(Charsets.UTF_8))
+        val b = md5.copyOf(16)
+        b[6] = ((b[6].toInt() and 0x0F) or 0x40).toByte()
+        b[8] = ((b[8].toInt() and 0x3F) or 0x80).toByte()
+        val hex = b.joinToString("") { "%02x".format(it) }
+        return "${hex.substring(0,8)}-${hex.substring(8,12)}-${hex.substring(12,16)}-${hex.substring(16,20)}-${hex.substring(20,32)}"
+    }
+
+    /** 消息内容 → 参与会话 ID 派生的规范化字符串（字符串直接用，对象取 text/JSON） */
+    private fun contentKey(content: Any?): String = when (content) {
+        is String -> content
+        null -> ""
+        else -> content.toString()
     }
 
     // ---------- 错误分类 ----------

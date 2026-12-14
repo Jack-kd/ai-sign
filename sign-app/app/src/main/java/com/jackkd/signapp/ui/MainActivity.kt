@@ -820,7 +820,7 @@ class MainActivity : AppCompatActivity() {
 
     /** 从渠道详情页顶栏「API」进入网关子页（TRAE / WorkBuddy / Loomy 通用） */
     private fun showGatewayPage() {
-        if (currentTab != "TRAE" && currentTab != "WorkBuddy" && currentTab != "Loomy" && currentTab != "QoderCn" && currentTab != "LobsterAI" && currentTab != "豆包" && currentTab != "中国移动云盘") return
+        if (currentTab != "TRAE" && currentTab != "WorkBuddy" && currentTab != "WorkBuddyIntl" && currentTab != "Loomy" && currentTab != "QoderCn" && currentTab != "LobsterAI" && currentTab != "豆包" && currentTab != "中国移动云盘") return
         gatewayPageActive = true
         gatewayPolling = true
         gatewayLastLogSignature = ""
@@ -868,6 +868,7 @@ class MainActivity : AppCompatActivity() {
         } else {
             "暂无账号：先在 ${when (currentTab) {
                 "WorkBuddy" -> "WorkBuddy 页"
+                "WorkBuddyIntl" -> "WorkBuddy 国际版页"
                 "Loomy" -> "Loomy 页"
                 "QoderCn" -> "Qoder 中国版页"
                 "LobsterAI" -> "LobsterAI 页"

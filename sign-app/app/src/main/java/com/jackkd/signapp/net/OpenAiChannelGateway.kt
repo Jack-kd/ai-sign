@@ -520,11 +520,13 @@ object OpenAiChannelGateway {
                     val output = m.optLong("maxOutputTokens", 0L)
                     if (input <= 0 || output <= 0) continue
                     val name = m.optString("name", "").trim().ifEmpty { id }
+                    // 倍率：上游 credits 形如 "x0.15" / "x3.0"，抠出数字写进 credits_rate
+                    val credits = parseCreditsRate(m.optString("credits", ""))
                     // 识图：上游 supportsImages，或 reasoning/capabilities 里声明
                     val vision = m.optBoolean("supportsImages", false) ||
                         m.optBoolean("supports_images", false) ||
                         m.optBoolean("multimodal", false)
-                    byId[id] = BMeta(name, input, vision)
+                    byId[id] = BMeta(name, input, vision, credits)
                 }
                 val ids = if (cliIds.isNotEmpty()) cliIds else byId.keys
                 for (id in ids) {
@@ -536,7 +538,10 @@ object OpenAiChannelGateway {
                         .put("created", 0)
                         .put("name", meta.name)
                         .put("context_window", meta.ctx)
-                        .apply { if (meta.vision) put("supports_images", true) })
+                        .apply {
+                            if (meta.vision) put("supports_images", true)
+                            if (meta.credits != null) put("credits_rate", meta.credits)
+                        })
                 }
             }
         } catch (e: Exception) {
@@ -545,6 +550,12 @@ object OpenAiChannelGateway {
         return out
     }
 
-    /** WorkBuddy 模型明细：名称 / 上下文 / 是否识图 */
-    private data class BMeta(val name: String, val ctx: Long, val vision: Boolean)
+    /** 解析上游 credits 字段（"x0.15" / "x3.0" / "0.15"）→ 倍率数字；无则 null */
+    private fun parseCreditsRate(s: String): Double? {
+        val m = Regex("x?\\s*([0-9]+(?:\\.[0-9]+)?)", RegexOption.IGNORE_CASE).find(s.trim())
+        return m?.groupValues?.getOrNull(1)?.toDoubleOrNull()
+    }
+
+    /** WorkBuddy 模型明细：名称 / 上下文 / 是否识图 / 倍率 */
+    private data class BMeta(val name: String, val ctx: Long, val vision: Boolean, val credits: Double?)
 }

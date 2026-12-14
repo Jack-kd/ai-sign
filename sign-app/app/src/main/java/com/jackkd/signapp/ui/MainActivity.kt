@@ -1126,6 +1126,7 @@ class MainActivity : AppCompatActivity() {
             GatewayStore.CH_QODERCN -> ChannelConfigs.QODERCN
             GatewayStore.CH_LOOMY -> ChannelConfigs.LOOMY
             GatewayStore.CH_BUDDY -> ChannelConfigs.BUDDY
+            GatewayStore.CH_BUDDY_INTL -> ChannelConfigs.BUDDY_INTL
             GatewayStore.CH_LOBSTERAI -> ChannelConfigs.LOBSTERAI
             else -> null
         } ?: return emptyList()
@@ -1316,6 +1317,9 @@ class MainActivity : AppCompatActivity() {
             HomeApiCard("WorkBuddy", GatewayStore.CH_BUDDY,
                 R.id.apiBtnWb, R.id.apiPanelWb, R.id.apiUrlWb,
                 R.id.apiCopyUrlWb, R.id.apiKeyWb, R.id.apiEyeWb, R.id.apiCopyKeyWb),
+            HomeApiCard("WorkBuddyIntl", GatewayStore.CH_BUDDY_INTL,
+                R.id.apiBtnWbi, R.id.apiPanelWbi, R.id.apiUrlWbi,
+                R.id.apiCopyUrlWbi, R.id.apiKeyWbi, R.id.apiEyeWbi, R.id.apiCopyKeyWbi),
             HomeApiCard("QoderCn", GatewayStore.CH_QODERCN,
                 R.id.apiBtnQc, R.id.apiPanelQc, R.id.apiUrlQc,
                 R.id.apiCopyUrlQc, R.id.apiKeyQc, R.id.apiEyeQc, R.id.apiCopyKeyQc),
@@ -1421,6 +1425,7 @@ class MainActivity : AppCompatActivity() {
     private fun infoRowIdOf(channel: String): Int = when (channel) {
         GatewayStore.CH_LOOMY -> R.id.rowInfoLoomy
         GatewayStore.CH_BUDDY -> R.id.rowInfoWb
+        GatewayStore.CH_BUDDY_INTL -> R.id.rowInfoWbi
         GatewayStore.CH_QODERCN -> R.id.rowInfoQc
         GatewayStore.CH_LOBSTERAI -> R.id.rowInfoLobster
         GatewayStore.CH_DOUBAO -> R.id.rowInfoDoubao

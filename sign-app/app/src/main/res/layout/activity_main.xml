@@ -2807,7 +2807,7 @@
                     android:background="@drawable/bg_btn_gradient"
                     android:gravity="center"
                     android:padding="10dp"
-                    android:text="添加国内版"
+                    android:text="添加账号"
                     android:textColor="@color/white"
                     android:textSize="13sp"
                     android:singleLine="true" />
@@ -2821,7 +2821,7 @@
                     android:background="@drawable/bg_btn_gradient"
                     android:gravity="center"
                     android:padding="10dp"
-                    android:text="添加国际版"
+                    android:text="添加账号"
                     android:textColor="@color/white"
                     android:textSize="13sp"
                     android:singleLine="true" />

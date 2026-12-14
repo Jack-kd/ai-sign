@@ -767,11 +767,16 @@ class MainActivity : AppCompatActivity() {
             findViewById<View>(R.id.btnTriggerWb)?.visibility = View.GONE
             findViewById<View>(R.id.btnLocalWb)?.visibility = View.GONE
             findViewById<View>(R.id.btnSetWbSchedule)?.visibility = View.GONE
+            // 渠道独立：只显示本渠道的「添加账号」，不出现另一个版本
+            findViewById<View>(R.id.btnLoginWorkBuddy)?.visibility = View.GONE
+            findViewById<View>(R.id.btnLoginWorkBuddyIntl)?.visibility = View.VISIBLE
         } else if (tab == "WorkBuddy") {
             rvWbAccounts.adapter = wbAccountAdapter
             findViewById<View>(R.id.btnTriggerWb)?.visibility = View.VISIBLE
             findViewById<View>(R.id.btnLocalWb)?.visibility = View.VISIBLE
             findViewById<View>(R.id.btnSetWbSchedule)?.visibility = View.VISIBLE
+            findViewById<View>(R.id.btnLoginWorkBuddy)?.visibility = View.VISIBLE
+            findViewById<View>(R.id.btnLoginWorkBuddyIntl)?.visibility = View.GONE
         }
         pageQc.visibility = if (tab == "QoderCn") View.VISIBLE else View.GONE
         pageLoomy.visibility = if (tab == "Loomy") View.VISIBLE else View.GONE

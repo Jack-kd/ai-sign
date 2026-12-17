@@ -472,12 +472,18 @@ def sign_one(acc):
             except Exception:
                 quota_after = None
 
-        # 今日领取：以签到后的额度变化为准（即 desc 里的 +N，如 2000/2000 → 2100/2100 的 +100）
+        # 今日领取：以签到前后额度差为准（幂等接口对"已领"也可能返回 already，
+        # 但只要额度涨了就是本次真领到）。用额度差纠正状态，修掉"领了却显示已签到"。
         earned = 0
-        if status == "success" and quota_before and quota_after:
+        if status in ("success", "already") and quota_before and quota_after:
             try:
                 d = quota_after[0] - quota_before[0]
-                earned = d if d > 0 else 0
+                if d > 0:
+                    earned = d
+                    status = "success"
+                    # desc 里可能已有"签到成功"/"今日已签到"，统一改为明确的领取文案
+                    base = label + ": "
+                    desc = base + "签到成功，领取 +" + str(d) + " 额度"
             except Exception:
                 earned = 0
         desc += _quota_suffix(quota_before, quota_after)

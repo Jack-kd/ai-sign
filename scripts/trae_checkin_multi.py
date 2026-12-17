@@ -386,11 +386,15 @@ def _attempt_checkin(access_token, uid, device_id):
     # credits_before 为签到前 status 响应里的积分（可能为空字符串）
     status_obj = checkin_status(access_token, uid, device_id)
     credits_before = _deep_find(status_obj, "credits")
+    was_checked_in = _is_checked_in(status_obj)
     if _is_auth_error(status_obj):
         # 凭证失效（token 过期）：交由 sign_one 换新 token 重试，不要误判为已签到
         return "auth_fail", "凭证已失效", credits_before
-    if _is_checked_in(status_obj):
-        return "already", "今日已签到", credits_before
+    # ⚠️ 关键修复：TRAE 的 checked_in=true 只表示"今日有签到资格"，不代表已领取。
+    # claim 领取是幂等的（已领也返回 code 0），不能在 status 阶段就判 already 跳过领取，
+    # 否则"已签到但没领"的账号永远领不到积分。改为总是调 claim，由 sign_one 用
+    # 领取前后余额差判定本次是否真领到（>0=success，否则=already）。
+    # was_checked_in 仅作为 claim 失败时区分"已签到"文案用。
 
     code, obj, raw = checkin_claim(access_token, uid, device_id)
     # 9074 = 服务端限流（"当前参与用户太多，请稍后再试"）。
@@ -503,22 +507,33 @@ def sign_one(acc):
             status = "fail"
             desc = "凭证已失效，需重新登录"
 
-        # 签到成功：显示本次领取的签到积分（status 响应的 credits，每日固定）
+        # claim 幂等：已领账号也返回 code 0，不能只看 claim 响应就判 success。
+        # 用领取前后"可用额度"差判定本次是否真领到：余额增加=真领(success)，
+        # 余额没变=今天已经领过(already)。这样修掉"明明领了50却显示已签到"的问题。
         credits_after = None
         earned = 0
-        if status == "success":
-            try:
-                c = str(checkin_credits or "")
-                if c.isdigit() and int(c) > 0:
-                    earned = int(c)
-                    desc = "签到成功，领取 +%s 积分" % c
-            except Exception:
-                pass
-            # 重查一次可用额度，得出本次变化
+        if status in ("success", "already"):
             try:
                 credits_after = fetch_credit_remain(access_token, uid, device_id)
             except Exception:
                 credits_after = None
+            gained = 0
+            if credits_before and credits_after:
+                try:
+                    # fetch_credit_remain 返回 (剩余, 总量)；用"剩余"差判定
+                    b = int(str(credits_before[0]).replace(",", ""))
+                    a = int(str(credits_after[0]).replace(",", ""))
+                    gained = a - b
+                except Exception:
+                    gained = 0
+            if gained > 0:
+                status = "success"
+                earned = gained
+                desc = "签到成功，领取 +%s 积分" % gained
+            else:
+                # claim 成功但余额没变 → 今天已经领过了
+                status = "already"
+                desc = "今日已签到"
 
         return status, label + ": " + desc + _credits_suffix(credits_before, credits_after), earned
     except SystemExit as e:

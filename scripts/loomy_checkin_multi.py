@@ -1,3 +1,4 @@
+import base64
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 # Loomy 多账号每日签到。读取 loomy_accounts.json，把结果回写 scripts/sign_logs.json。
@@ -183,7 +184,91 @@ def _wx_config():
         return False, ""
 
 
+
+# ===== 当日推送去重：避免 GitHub schedule 补跑导致一天收到多次推送 =====
+PUSH_STATE_FILE = "scripts/push_state.json"
+
+def _push_state_url():
+    repo = os.environ.get("GITHUB_REPOSITORY", "")
+    token = os.environ.get("GITHUB_TOKEN", "")
+    if not repo or "/" not in repo or not token:
+        return None, None, None
+    owner, reponame = repo.split("/", 1)
+    token_hdr = {"Authorization": "Bearer " + token, "Accept": "application/vnd.github+json"}
+    url = "https://api.github.com/repos/" + owner + "/" + reponame + "/contents/" + PUSH_STATE_FILE
+    return url, token_hdr, token
+
+def _beijing_today():
+    import datetime
+    tz = datetime.timezone(datetime.timedelta(hours=8))
+    return datetime.datetime.now(tz).strftime("%Y-%m-%d")
+
+def wx_push_guard(platform):
+    """返回 True=今天首次推送(已登记)；False=今天已推送过/无法登记则跳过。
+    用云端 push_state.json 持久化，跨 workflow 运行有效。登记失败时保守跳过推送，
+    避免补跑造成重复；手动触发(workflow_dispatch)强制放行。"""
+    if os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch":
+        print("[推送] 手动触发，跳过当日去重检查")
+        return True
+    url, hdr, token = _push_state_url()
+    if not url:
+        print("[推送] 未配置 GITHUB_TOKEN，无法做去重登记，跳过推送")
+        return False
+    today = _beijing_today()
+    state, sha = {}, None
+    try:
+        req = urllib.request.Request(url, headers=hdr)
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            obj = json.loads(resp.read().decode("utf-8", "replace"))
+            sha = obj.get("sha")
+            if obj.get("content"):
+                state = json.loads(base64.b64decode(obj.get("content")).decode("utf-8", "replace"))
+            if not isinstance(state, dict):
+                state = {}
+    except urllib.error.HTTPError as e:
+        if e.code != 404:
+            print("[推送] 读取 push_state 失败，跳过推送: HTTP", e.code)
+            return False
+    except Exception as e:
+        print("[推送] 读取 push_state 失败，跳过推送:", str(e))
+        return False
+    if state.get(platform) == today:
+        print("[推送] 今天(" + today + ")已推送过 " + platform + "，本次跳过（防止重复）")
+        return False
+    # 登记今天日期（带 sha 并发保护）
+    state[platform] = today
+    data = {"message": "push state: " + platform + " " + today,
+            "content": base64.b64encode(json.dumps(state, ensure_ascii=False).encode("utf-8")).decode("ascii")}
+    if sha:
+        data["sha"] = sha
+    req = urllib.request.Request(url, data=json.dumps(data).encode("utf-8"), headers={**hdr, "Content-Type": "application/json"}, method="PUT")
+    try:
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            print("[推送] 已登记今日推送状态:", platform, today)
+            return True
+    except urllib.error.HTTPError as e:
+        if e.code == 409:
+            # 并发冲突：另一个平台的推送刚写完 state，重读一次再判断
+            try:
+                req2 = urllib.request.Request(url, headers=hdr)
+                with urllib.request.urlopen(req2, timeout=20) as resp2:
+                    obj2 = json.loads(resp2.read().decode("utf-8", "replace"))
+                s2 = json.loads(base64.b64decode(obj2.get("content", "")).decode("utf-8", "replace")) if obj2.get("content") else {}
+                if isinstance(s2, dict) and s2.get(platform) == today:
+                    print("[推送] 并发写入后确认今天已推送，跳过")
+                    return False
+            except Exception:
+                pass
+        print("[推送] 登记 push_state 失败，跳过推送: HTTP", e.code)
+        return False
+    except Exception as e:
+        print("[推送] 登记 push_state 失败，跳过推送:", str(e))
+        return False
+
+
 def push_wxpusher(entries):
+    if not wx_push_guard("Loomy"):
+        return
     enabled, spt = _wx_config()
     if not enabled or not spt:
         print("[推送] 未开启微信推送，跳过")

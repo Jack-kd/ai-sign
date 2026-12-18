@@ -507,33 +507,23 @@ def sign_one(acc):
             status = "fail"
             desc = "凭证已失效，需重新登录"
 
-        # claim 幂等：已领账号也返回 code 0，不能只看 claim 响应就判 success。
-        # 用领取前后"可用额度"差判定本次是否真领到：余额增加=真领(success)，
-        # 余额没变=今天已经领过(already)。这样修掉"明明领了50却显示已签到"的问题。
+        # 服务端权威判据（对齐插件 claimTraeCheckin）：claim 返回 code==0 就是本次领取成功，
+        # earned 取 status 响应的 credits（每日固定，如 50）。
+        # ⚠️ 不要用 fetch_credit_remain 的余额差覆盖判定：TRAE 额度是共享池、查询有时序波动
+        #（总量会在 3150/3200 间跳），余额差经常算成 0，把成功误报成"已签到"。
         credits_after = None
         earned = 0
-        if status in ("success", "already"):
+        if status == "success":
+            c = str(checkin_credits or "").strip()
+            if c.isdigit() and int(c) > 0:
+                earned = int(c)
+                desc = "签到成功，领取 +%s 积分" % earned
+            else:
+                desc = "签到成功"
             try:
                 credits_after = fetch_credit_remain(access_token, uid, device_id)
             except Exception:
                 credits_after = None
-            gained = 0
-            if credits_before and credits_after:
-                try:
-                    # fetch_credit_remain 返回 (剩余, 总量)；用"剩余"差判定
-                    b = int(str(credits_before[0]).replace(",", ""))
-                    a = int(str(credits_after[0]).replace(",", ""))
-                    gained = a - b
-                except Exception:
-                    gained = 0
-            if gained > 0:
-                status = "success"
-                earned = gained
-                desc = "签到成功，领取 +%s 积分" % gained
-            else:
-                # claim 成功但余额没变 → 今天已经领过了
-                status = "already"
-                desc = "今日已签到"
 
         return status, label + ": " + desc + _credits_suffix(credits_before, credits_after), earned
     except SystemExit as e:

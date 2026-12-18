@@ -2653,13 +2653,14 @@ private fun showGithubDialog() {
             val fmt = java.text.SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
             val today = fmt.format(java.util.Date())
             fun todayEarned(platform: String): Long {
+                // 同账号一天可能被 schedule 补跑多次，按账号去重取当天最大 earned，避免重复累加
                 return list.filter { log ->
                     val p = log.platform
                     val match = if (platform == "TRAE")
                         p.isNullOrBlank() || p.equals("TRAE", true)
                     else p != null && p.equals(platform, true)
                     match && fmt.format(java.util.Date(log.time)) == today
-                }.sumOf { it.earned }
+                }.groupBy { it.account }.values.sumOf { g -> g.maxOf { it.earned } }
             }
             val trae = todayEarned("TRAE")
             val wb = todayEarned("WorkBuddy")
@@ -4405,13 +4406,14 @@ private fun showGithubDialog() {
                     val fmt = java.text.SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
                     val today = fmt.format(java.util.Date())
                     fun todayEarned(platform: String): Long {
+                        // 同账号一天可能被 schedule 补跑多次，按账号去重取当天最大 earned，避免重复累加
                         return logs.filter { log ->
                             val p = log.platform
                             val match = if (platform == "TRAE")
                                 p.isNullOrBlank() || p.equals("TRAE", true)
                             else p != null && p.equals(platform, true)
                             match && fmt.format(java.util.Date(log.time)) == today
-                        }.sumOf { it.earned }
+                        }.groupBy { it.account }.values.sumOf { g -> g.maxOf { it.earned } }
                     }
                     tvAccountTitleTrae.text = "TRAE 账号 · 今日已领 ${todayEarned("TRAE")} 分"
                     tvAccountTitleWb.text = "WorkBuddy_国内版 账号 · 今日已领 ${todayEarned("WorkBuddy")} 额度"
@@ -4585,7 +4587,8 @@ private fun showGithubDialog() {
                 return ChStat(
                     chNames[ch] ?: ch,
                     chColorMap[ch] ?: cGray,
-                    sub.filter { fmt.format(java.util.Date(it.time)) == today }.sumOf { it.earned },
+                    sub.filter { fmt.format(java.util.Date(it.time)) == today }
+                        .groupBy { it.uid.ifBlank { it.account } }.values.sumOf { g -> g.maxOf { it.earned } },
                     sub.filter { inMonth(it) }.sumOf { it.earned },
                     sub.sumOf { it.earned },
                     sub.count { it.result == "成功" },

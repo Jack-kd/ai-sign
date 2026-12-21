@@ -440,6 +440,12 @@ def sign_one(acc):
 
         # --- 日签到（先查签到前额度） ---
         quota_before = _wb_quota(acc, access_token, host)
+        # 签到前额度查不到 → token 很可能已过期。先刷新再签到，确保签到请求
+        # 返回 code 0 + credit（能拿到本次领取额度），而不是幂等的"已签到"。
+        if quota_before is None and refresh and _apply_refresh(acc) is not None:
+            access_token = (_g(acc, "access_token") or "").strip()
+            refresh = _g(acc, "refresh_token") or ""
+            quota_before = _wb_quota(acc, access_token, host)
         sign_credit = 0  # 签到响应 data.credit（本次实际领取的额度，权威值）
         code, obj, raw = _do_checkin(acc, access_token, host)
         if _is_success(obj):

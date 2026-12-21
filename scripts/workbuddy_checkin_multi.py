@@ -48,15 +48,6 @@ def _host(domain):
     return "https://www.codebuddy.cn"
 
 
-def _chat_host(domain):
-    # chat 域（每日签到 daily-checkin）。插件/WorkBuddy-Hub 实测：国内签到走
-    # copilot.tencent.com，余额才走 codebuddy.cn；且签到端点无 /v2 前缀。
-    d = (domain or "").lower()
-    if "workbuddy.ai" in d or d == "workbuddy.ai":
-        return "https://www.workbuddy.ai"
-    return "https://copilot.tencent.com"
-
-
 def _post(url, body, headers):
     data = body.encode("utf-8")
     req = urllib.request.Request(url, data=data, headers=headers, method="POST")
@@ -451,7 +442,6 @@ def sign_one(acc):
         quota_before = _wb_quota(acc, access_token, host)
         sign_credit = 0  # 签到响应 data.credit（本次实际领取的额度，权威值）
         code, obj, raw = _do_checkin(acc, access_token, host)
-        print("[调试] 签到响应 HTTP " + str(code) + " obj=" + json.dumps(obj, ensure_ascii=False)[:500] + " raw=" + raw[:300])
         if _is_success(obj):
             status, desc = "success", label + ": 签到成功"
             sign_credit = _claim_credit(obj)
@@ -461,6 +451,11 @@ def sign_one(acc):
             # 首签失败且还有 refreshToken：很可能 access 已过期，刷新后重试一次
             if refresh and _apply_refresh(acc) is not None:
                 access_token = (_g(acc, "access_token") or "").strip()
+                # ⚠️ 关键：token 过期时上面的 quota_before 用旧 token 查会失败(None)。
+                # 换新 token 后必须重查签到前额度，否则签到成功也算不出 +N，记成 earned=0。
+                refreshed_before = _wb_quota(acc, access_token, host)
+                if refreshed_before:
+                    quota_before = refreshed_before
                 code, obj, raw = _do_checkin(acc, access_token, host)
                 if _is_success(obj):
                     status, desc = "success", label + ": 签到成功"

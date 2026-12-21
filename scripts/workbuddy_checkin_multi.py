@@ -364,21 +364,8 @@ def _apply_refresh(acc):
 
 
 def _do_checkin(acc, access_token, domain):
-    # 签到走 chat 域、无 /v2 前缀，header 精简（对齐插件 claimWorkbuddyCheckin /
-    # WorkBuddy-Hub）：只带 auth + x-user-id + x-domain，不要 billing 域那套 Origin/UA。
-    chat = _chat_host(domain)
-    uid = _g(acc, "user_id") or ""
-    domain_host = _chat_host(domain).replace("https://", "")
-    headers = {
-        "Content-Type": "application/json", "Accept": "application/json",
-        "Authorization": "Bearer " + access_token,
-    }
-    if uid:
-        headers["X-User-Id"] = uid
-    if domain_host:
-        headers["X-Domain"] = domain_host
-    return _post(chat + "/billing/meter/daily-checkin", "{}", headers)
-
+    # 签到端点：用 billing 域 codebuddy.cn/v2（实测这批账号走此端点能返回签到结果）
+    return _post("https://www.codebuddy.cn/v2/billing/meter/daily-checkin", "{}", _checkin_headers(acc, access_token, "https://www.codebuddy.cn"))
 
 def travel_checkin(acc, access_token, host):
     # 对齐原软件 La2/b.e() 的旅行任务流程（buddy/travel）：
@@ -465,6 +452,7 @@ def sign_one(acc):
         quota_before = _wb_quota(acc, access_token, host)
         sign_credit = 0  # 签到响应 data.credit（本次实际领取的额度，权威值）
         code, obj, raw = _do_checkin(acc, access_token, domain)
+        print("[调试] 签到响应 HTTP " + str(code) + " obj=" + json.dumps(obj, ensure_ascii=False)[:500] + " raw=" + raw[:300])
         if _is_success(obj):
             status, desc = "success", label + ": 签到成功"
             sign_credit = _claim_credit(obj)

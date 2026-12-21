@@ -41,10 +41,20 @@ ALREADY_KEYWORDS = ("已签到", "已经签到", "already", "checked", "明天�
 
 
 def _host(domain):
+    # billing 域（余额查询 get-user-resource）
     d = (domain or "").lower()
     if "workbuddy.ai" in d or d == "workbuddy.ai":
         return "https://www.workbuddy.ai"
     return "https://www.codebuddy.cn"
+
+
+def _chat_host(domain):
+    # chat 域（每日签到 daily-checkin）。插件/WorkBuddy-Hub 实测：国内签到走
+    # copilot.tencent.com，余额才走 codebuddy.cn；且签到端点无 /v2 前缀。
+    d = (domain or "").lower()
+    if "workbuddy.ai" in d or d == "workbuddy.ai":
+        return "https://www.workbuddy.ai"
+    return "https://copilot.tencent.com"
 
 
 def _post(url, body, headers):
@@ -242,6 +252,16 @@ def _is_success(obj):
     return _first(obj, "code") in (0, 200)
 
 
+def _claim_credit(obj):
+    # 签到响应里本次实际领取的额度（对齐插件 claimWorkbuddyCheckin 的 data.credit）
+    v = _deep_find(obj, "credit", "reward_credit", "credits")
+    try:
+        n = int(float(v))
+        return n if n > 0 else 0
+    except Exception:
+        return 0
+
+
 def _decrypt_token(token):
     # AES-256-GCM 解密云端凭证（App 用 SIGN_KEY 加密上传）；无 v1: 前缀视为明文（兼容旧数据）
     try:
@@ -343,8 +363,21 @@ def _apply_refresh(acc):
     return refreshed
 
 
-def _do_checkin(acc, access_token, host):
-    return _post(host + "/v2/billing/meter/daily-checkin", "{}", _checkin_headers(acc, access_token, host))
+def _do_checkin(acc, access_token, domain):
+    # 签到走 chat 域、无 /v2 前缀，header 精简（对齐插件 claimWorkbuddyCheckin /
+    # WorkBuddy-Hub）：只带 auth + x-user-id + x-domain，不要 billing 域那套 Origin/UA。
+    chat = _chat_host(domain)
+    uid = _g(acc, "user_id") or ""
+    domain_host = _chat_host(domain).replace("https://", "")
+    headers = {
+        "Content-Type": "application/json", "Accept": "application/json",
+        "Authorization": "Bearer " + access_token,
+    }
+    if uid:
+        headers["X-User-Id"] = uid
+    if domain_host:
+        headers["X-Domain"] = domain_host
+    return _post(chat + "/billing/meter/daily-checkin", "{}", headers)
 
 
 def travel_checkin(acc, access_token, host):
@@ -411,7 +444,8 @@ def sign_one(acc):
     refresh = _decrypt_token((_g(acc, "refresh_token") or "").strip())
     if not access_token and not refresh:
         return "fail", label + ": 缺少 access/refresh token"
-    host = _host(_g(acc, "domain") or "")
+    domain = _g(acc, "domain") or ""
+    host = _host(domain)
     try:
         # access 缺失：先刷新再签到
         if not access_token:
@@ -429,20 +463,23 @@ def sign_one(acc):
 
         # --- 日签到（先查签到前额度） ---
         quota_before = _wb_quota(acc, access_token, host)
-        code, obj, raw = _do_checkin(acc, access_token, host)
-        if _is_checked_in(obj):
-            status, desc = "already", label + ": 今日已签到"
-        elif _is_success(obj):
+        sign_credit = 0  # 签到响应 data.credit（本次实际领取的额度，权威值）
+        code, obj, raw = _do_checkin(acc, access_token, domain)
+        if _is_success(obj):
             status, desc = "success", label + ": 签到成功"
+            sign_credit = _claim_credit(obj)
+        elif _is_checked_in(obj):
+            status, desc = "already", label + ": 今日已签到"
         else:
             # 首签失败且还有 refreshToken：很可能 access 已过期，刷新后重试一次
             if refresh and _apply_refresh(acc) is not None:
                 access_token = (_g(acc, "access_token") or "").strip()
-                code, obj, raw = _do_checkin(acc, access_token, host)
-                if _is_checked_in(obj):
-                    status, desc = "already", label + ": 今日已签到"
-                elif _is_success(obj):
+                code, obj, raw = _do_checkin(acc, access_token, domain)
+                if _is_success(obj):
                     status, desc = "success", label + ": 签到成功"
+                    sign_credit = _claim_credit(obj)
+                elif _is_checked_in(obj):
+                    status, desc = "already", label + ": 今日已签到"
                 else:
                     status, desc = "fail", label + ": 失败(HTTP " + str(code) + "): " + raw[:200]
             else:
@@ -472,20 +509,18 @@ def sign_one(acc):
             except Exception:
                 quota_after = None
 
-        # 今日领取：以签到前后额度差为准（幂等接口对"已领"也可能返回 already，
-        # 但只要额度涨了就是本次真领到）。用额度差纠正状态，修掉"领了却显示已签到"。
-        earned = 0
-        if status in ("success", "already") and quota_before and quota_after:
+        # 今日领取：优先用签到响应 data.credit（权威值）；若为 0 再用签到前后额度差兜底。
+        earned = sign_credit
+        if earned <= 0 and status in ("success", "already") and quota_before and quota_after:
             try:
                 d = quota_after[0] - quota_before[0]
                 if d > 0:
                     earned = d
-                    status = "success"
-                    # desc 里可能已有"签到成功"/"今日已签到"，统一改为明确的领取文案
-                    base = label + ": "
-                    desc = base + "签到成功，领取 +" + str(d) + " 额度"
             except Exception:
                 earned = 0
+        if earned > 0:
+            status = "success"
+            desc = label + ": 签到成功，领取 +" + str(earned) + " 额度"
         desc += _quota_suffix(quota_before, quota_after)
         return status, desc, earned
     except Exception as e:
